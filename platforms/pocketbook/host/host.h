@@ -1,6 +1,6 @@
 #pragma once
-#include "platforms/standalone/reader.h"
-#include "reading/sleep_screen.h"
+#include "hosts/standalone/reader.h"
+#include "model/sleep_settings.h"
 #include "firmware_power.h"
 #include <QStackedWidget>
 #include <QElapsedTimer>

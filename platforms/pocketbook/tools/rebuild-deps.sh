@@ -8,7 +8,9 @@
 # /work/dependency-cache/<key>/, keyed by the toolchain and the recipes, so an unchanged set is
 # found at once and a changed one is built in full (about half an hour).
 # The reader engine is not part of the set: the application build compiles it from the repository.
-# Env: BUILD_DIR (default /work/kobalt-check-gcc12), KOBALT_SRC (default /work/kobalt)
+# The Qt SDK is part of the set's identity, so PB_QT must be the one the application build uses.
+# Env: BUILD_DIR (default /work/kobalt-check-gcc12), KOBALT_SRC (default /work/kobalt),
+#      PB_QT (default /work/qt-pb12)
 set -uo pipefail
 B=${BUILD_DIR:-/work/kobalt-check-gcc12}
 D=/work/kobalt-deps
@@ -20,8 +22,8 @@ if [ -f CMakeCache.txt ] && ! grep -q "^CMAKE_HOME_DIRECTORY:INTERNAL=$PB/tools/
   rm -rf "$B"/*
 fi
 cmake -G Ninja -S "$PB/tools/kobalt-check" \
-  -DCMAKE_TOOLCHAIN_FILE="$PB/tools/pocketbook-gcc12.toolchain.cmake" \
-  -DCMAKE_BUILD_TYPE=Release -DKOBALT_DEPENDENCY_JOBS=8 -DKOBALT_POCKETBOOK=ON \
+  -DCMAKE_TOOLCHAIN_FILE="$PB/tools/pocketbook-gcc12.toolchain.cmake" "-DPB_QT=${PB_QT:-/work/qt-pb12}" \
+  -DCMAKE_BUILD_TYPE=Release -DKOBALT_DEPENDENCY_JOBS=8 \
   -DKOBALT_DEPENDENCY_CACHE=/work/dependency-cache > configure.log 2>&1 || {
     echo "CONFIGURE FAILED"; tail -40 configure.log; exit 2; }
 echo "configure ok"

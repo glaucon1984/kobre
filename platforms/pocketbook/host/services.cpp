@@ -371,50 +371,50 @@ QString deviceName() {
 
 ReaderHostServices readerServices() {
     ReaderHostServices result;
-    result.desktopUi = false;
-    result.systemRotation = false;
-    result.downloadableDictionaries = true; // Qt is linked with OpenSSL; CA bundle via SSL_CERT_FILE
-    result.deviceName = deviceName();
+    result.display.desktopUi = false;
+    result.display.systemRotation = false;
+    result.integrations.downloadableDictionaries = true; // Qt is linked with OpenSSL; CA bundle via SSL_CERT_FILE
+    result.hardware.deviceName = deviceName();
     // Exported annotations (HTML) in a folder of the user's storage; the library lists them.
-    result.annotationExporter = [](QWidget *reader) {
+    result.integrations.annotationExporter = [](QWidget *reader) {
         return reader::directoryAnnotationExporter(reader, QStringLiteral("/mnt/ext1/Kobalt/Annotations"));
     };
     // Transparent PNGs for the "PNG over text" sleep screen, next to the profile (the installer
     // leaves the folder alone; the user reaches it over USB).
-    result.sleepOverlayDirectories = QStringList{ QStringLiteral("/mnt/ext1/applications/kobalt/screensaver") };
+    result.lifecycle.sleepOverlayDirectories = QStringList{ QStringLiteral("/mnt/ext1/applications/kobalt/screensaver") };
     // Wallpapers for the Custom sleep screen, beside them and reached the same way.
-    result.sleepWallpaperDirectories = QStringList{ QStringLiteral("/mnt/ext1/applications/kobalt/wallpapers") };
+    result.lifecycle.sleepWallpaperDirectories = QStringList{ QStringLiteral("/mnt/ext1/applications/kobalt/wallpapers") };
     // No native reader to hand books to, so Settings leaves out the System integration section.
-    result.showNativeReaderOptions = false;
+    result.integrations.showNativeReaderOptions = false;
     // Lua plugins and what they save, next to the profile as on Kobo (.adds/kobalt/plugins): the
     // installer leaves both folders alone. Books are files on user storage, so sidecars stay on.
-    result.pluginDirectory = [] {
+    result.integrations.pluginDirectory = [] {
         return QStringLiteral("/mnt/ext1/applications/kobalt/plugins");
     };
-    result.pluginDataDirectory = [] {
+    result.integrations.pluginDataDirectory = [] {
         return QStringLiteral("/mnt/ext1/applications/kobalt/plugin-data");
     };
-    result.pluginFolderLabel = QStringLiteral("applications/kobalt/plugins");
-    result.colorDisplay = [] {
+    result.integrations.pluginFolderLabel = QStringLiteral("applications/kobalt/plugins");
+    result.display.colorDisplay = [] {
         return false;
     };
-    result.devicePreview = [] {
+    result.display.devicePreview = [] {
         return false;
     };
-    result.browserAvailable = [] {
+    result.integrations.browserAvailable = [] {
         return false;
     };
-    result.openBrowser = [](const QUrl &, QWidget *) {
+    result.integrations.openBrowser = [](const QUrl &, QWidget *, BrowserMode) {
         return false;
     };
-    result.clock = [] {
+    result.lifecycle.clock = [] {
         return QTime::currentTime().toString("HH:mm");
     };
-    result.battery = [] {
+    result.hardware.battery = [] {
         return BatteryStatus{GetBatteryPower(), IsCharging() != 0, false};
     };
-    result.observeWifi = observeWifi;
-    result.pageButtons = [] {
+    result.hardware.observeWifi = observeWifi;
+    result.hardware.pageButtons = [] {
         return true;
     };
     // The two page buttons, mappable in Settings → Controls → Hardware buttons. The reader matches
@@ -425,7 +425,7 @@ ReaderHostServices readerServices() {
     // keys cross over: a mapped action then stays with the button on top, as the unmapped default
     // does (its direction is recomputed through pageButtonDirection below, which swaps the same
     // way). The host forwards the keys through physicalPageButton so the mapping applies.
-    result.buttonControls = [] {
+    result.hardware.buttonControls = [] {
         bool inverted = false;
         if (const auto *screen = QGuiApplication::primaryScreen())
             inverted = screen->orientation() == Qt::InvertedPortraitOrientation
@@ -435,14 +435,14 @@ ReaderHostServices readerServices() {
         return pageButtons::Buttons{ { "page_upper", "buttons.upper", upperKey, 1 },
                                      { "page_lower", "buttons.lower", lowerKey, -1 } };
     };
-    result.reverseLandscapeButtons = [] {
+    result.hardware.reverseLandscapeButtons = [] {
         return false;
     };
     // The pbink plugin maps the PocketBook's page buttons to PageDown (the firmware's "next", the
     // upper button on the Era Lite) and PageUp ("previous", the lower one). As on Kobo: turned
     // upside down (or inverted landscape), the lower button is the physically upper one, so the
     // pair swaps with the screen orientation.
-    result.pageButtonDirection = [](QKeyEvent *event) {
+    result.hardware.pageButtonDirection = [](QKeyEvent *event) {
         int direction = 0;
         switch (event->key()) {
         case Qt::Key_PageDown: direction = 1; break;
@@ -457,44 +457,44 @@ ReaderHostServices readerServices() {
             direction = -direction;
         return direction;
     };
-    result.fontFamilies = [] {
+    result.display.fontFamilies = [] {
         return QStringList{};
     };
-    result.uiFont = [] {
+    result.display.uiFont = [] {
         return ui::interfaceFont();
     };
-    result.suspended = [] {
+    result.lifecycle.suspended = [] {
         return false;
     };
-    result.lightAvailable = [] {
+    result.hardware.lightAvailable = [] {
         return true;
     };
     // Page-turn animation: the pbink plugin sweeps the new page in, strip by strip.
-    result.animationSupport = [] {
+    result.display.animationSupport = [] {
         return PageAnimationSupport::Supported;
     };
-    result.cancelAnimation = [] {};
-    result.light = [](QWidget *) {
+    result.display.cancelAnimation = [] {};
+    result.hardware.light = [](QWidget *) {
         return std::make_unique<Light>();
     };
     // The reader puts the downloaded dictionaries in front of this (downloadableDictionaries).
-    result.dictionary = [] {
+    result.integrations.dictionary = [] {
         return std::make_unique<FolderDictionaries>(QString::fromLatin1(userDictionaryDirectory),
                                                     std::make_unique<Dictionary>());
     };
     // Kobalt's own widget keyboard (the firmware's keyboard belongs to inkview tasks, not to Qt).
-    result.keyboard = ui::makeWidgetKeyboard;
-    result.syncNetwork = [] {
+    result.integrations.keyboard = ui::makeWidgetKeyboard;
+    result.integrations.syncNetwork = [] {
         return std::make_unique<Network>();
     };
     // The Automatic sync sheet as on Kobo: the sleep and wake moment, and the Wi-Fi choice for
     // the periodic syncs (inkview brings Wi-Fi up silently for them, as for the opening sync).
-    result.kosyncSleepWake = result.kosyncWifiControl = true;
+    result.integrations.kosyncSleepWake = result.integrations.kosyncWifiControl = true;
     // The firmware turns Wi-Fi off about two minutes after a connection, so the standby and close
     // uploads, which used only a connection already up, found none and the server kept the
     // position of the book's opening or wake. They connect first.
-    result.kosyncFinalUploadConnects = true;
-    result.presentation = [](QWidget *) {
+    result.integrations.kosyncFinalUploadConnects = true;
+    result.display.presentation = [](QWidget *) {
         return std::make_unique<Presentation>();
     };
     return result;

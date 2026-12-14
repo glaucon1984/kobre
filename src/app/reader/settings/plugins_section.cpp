@@ -6,7 +6,7 @@
 #include "ui/controls/options.h"
 #include "ui/dialogs/modals.h"
 #include "ui/style/metrics.h"
-#include "ui/style/styles.h"
+#include "ui/style/look.h"
 #include "ui/style/theme.h"
 
 #include <QFileInfo>
@@ -24,9 +24,9 @@ QLabel *note(QWidget *parent, const char *name)
     label->setObjectName(name);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
-    ui::readerStyle(label,
-                    "QLabel{border-bottom:1px solid palette(light);"
-                            + ui::styles::font(metrics::chrome::descriptionText) + "}");
+    ui::setLook(label,
+                ui::looks::font(metrics::chrome::descriptionText)
+                        .edged(QMargins(0, 0, 0, 1), ui::Tone::Divider));
     label->setMargin(metrics::chrome::inset);
     return label;
 }

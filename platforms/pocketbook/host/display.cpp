@@ -41,5 +41,6 @@ void requestRefresh(QWidget *widget, RefreshIntent intent) {
     }
 }
 void setReaderRefreshWindow(QWidget *) {}
+QWidget *readerRefreshWindow() { return nullptr; }
 }
 // platform::configureLoopback comes from platforms/kobo/common/loopback.cpp (plain Linux ioctls).

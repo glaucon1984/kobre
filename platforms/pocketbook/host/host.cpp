@@ -1,8 +1,11 @@
 #include "host.h"
 #include "boot_page.h"
 #include "services.h"
+#include "orientation_sensor.h"
+#include "platform/posix/diagnostics.h"
 #include "app/reader/views/opening.h"
 #include "platform/api/display_refresh.h"
+#include "platform/api/reader_refresh.h"
 #include "app/reader/views/reading_page.h"
 #include "dictionaries/manager.h"
 #include "sleep_screen_files.h"
@@ -67,7 +70,16 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
                   updates->attach(services);
               return services;
           },
-          &Host::rotateScreen) {
+          &Host::rotateScreen,
+          // inkview's gravity sensor as a Qt Sensors backend; this window owns it.
+          createOrientationSensor(this)) {
+    // The parsed book, as on Kobo, in the profile's `.cache/`. Without it Hybrid has nothing
+    // to show the whole book from when a book is opened again: it parses the EPUB again for
+    // the page counts, and only after three page turns.
+    controller.setDocumentCacheDirectory(paths.documentCache());
+    controller.setUserDictionaryDirectory(QString::fromLatin1(userDictionaryDirectory));
+    // Reading time on a clock that keeps counting through the device's light sleep, as on Kobo.
+    controller.setReadingClock(platform::processDiagnosticSystem().bootMilliseconds);
     setObjectName("pocketbookHost");
     preferencesPath = paths.preferences();
     profileDirectory = paths.directory;
@@ -106,11 +118,9 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
     openingPage = new QWidget(this);
     auto *body = new QVBoxLayout(openingPage);
     body->setContentsMargins(0, 0, 0, 0);
-    // The reader's "Kobalt logo while opening books" setting; every book is a new process here,
-    // so the saved value is the current one.
-    opening = createEmbeddedOpening(
-            openingPage, readerServices().presentation,
-            storage::readPreferences(preferencesPath).object.value("show_opening_cover").toBool(true));
+    // The reader's "Kobalt logo while opening books" setting is the controller's now: it sends
+    // a cover (openingCover) only when the setting asks for one.
+    opening = createEmbeddedOpening(openingPage, readerServices().display.presentation);
     body->addWidget(opening->window());
     connect(opening->window(), &QDialog::rejected, this, &QWidget::close);
     addWidget(openingPage);
@@ -1122,34 +1132,40 @@ bool Host::eventFilter(QObject *object, QEvent *event) {
             controller.window()->isAncestorOf(static_cast<QWidget *>(object)))
             settingsClock.start();
     }
-    // Kobalt's full-refresh request (as the Kobo flush hook and the Android canvas consume it).
-    if (event->type() == QEvent::DynamicPropertyChange) {
-        auto *change = static_cast<QDynamicPropertyChangeEvent *>(event);
-        if (change->propertyName() == "reader_full_flash" && object->property("reader_full_flash").toBool()) {
-            object->setProperty("reader_full_flash", false);
-            // Kobalt's own flash (closing the menu with a tap) also clears Settings.
-            settingsClock.invalidate();
-            platform::flashNextFrame();
-        } else if (change->propertyName() == "reader_animation_direction") {
-            const int direction = object->property("reader_animation_direction").toInt();
+    // The reader's refresh hints (platform/api/reader_refresh.h), sent to its window as they
+    // change. Each is read and consumed here, as the Kobo flush hook and the other hosts'
+    // canvases do at their flush.
+    if (object->isWidgetType() && object == controller.window()) {
+        auto *window = static_cast<QWidget *>(object);
+        if (platform::RefreshHintChange::is(event, platform::RefreshHint::Cleanup)) {
+            // Kobalt's full-refresh request (page counts, chapter starts, menus).
+            if (platform::takeScreenCleanup(window)) {
+                // Kobalt's own flash (closing the menu with a tap) also clears Settings.
+                settingsClock.invalidate();
+                platform::flashNextFrame();
+            }
+        } else if (platform::RefreshHintChange::is(event, platform::RefreshHint::Animation)) {
+            // A turn the reader wants animated: the plugin sweeps the next frame in.
+            const int direction = platform::refreshAnimationDirection(window);
             if (direction) {
-                object->setProperty("reader_animation_direction", 0);
+                platform::cancelRefreshAnimation(window);
                 platform::animateNextFrame(direction);
             }
-        } else if (change->propertyName() == "reader_page_turn") {
+        } else if (platform::RefreshHintChange::is(event, platform::RefreshHint::PageTurn)) {
             // Consumed, as the Kobo refresh hook does, so that the next turn changes it again.
-            const bool turn = object->property("reader_page_turn").toBool();
+            const bool turn = platform::isPageTurnRefresh(window);
             if (turn)
-                object->setProperty("reader_page_turn", false);
+                platform::setPageTurnHint(window, platform::PageTurnRefresh::None);
             scheduleSleepRefresh(turn);
-        } else if (change->propertyName() == "reader_exit_clean_pending" &&
-                   object->property("reader_exit_clean_pending").toBool()) {
-            // Kobalt is closing the book on its own: the restore of the start orientation follows,
-            // nothing of this host may be painted any more.
-            quitting = true;
-            setUpdatesEnabled(false);
+        } else if (platform::RefreshHintChange::is(event,
+                                                   platform::RefreshHint::ExitCleanPending)) {
+            if (platform::handoffRefresh(window).exitCleanPending) {
+                // Kobalt is closing the book on its own: the restore of the start orientation
+                // follows, nothing of this host may be painted any more.
+                quitting = true;
+                setUpdatesEnabled(false);
+            }
         }
-        return false;
     }
     if (powerOffWakeHold && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress))
         finishWake("input"); // a press after all, not the timed power-off
@@ -1200,7 +1216,7 @@ bool Host::eventFilter(QObject *object, QEvent *event) {
         auto *reader = controller.window();
         if (reader && currentWidget() == reader && reader->isEnabled() && !QApplication::activeModalWidget() &&
             !qobject_cast<QLineEdit *>(QApplication::focusWidget()) && !(updates && updates->dialogVisible())) {
-            const int direction = readerServices().pageButtonDirection(key);
+            const int direction = readerServices().hardware.pageButtonDirection(key);
             if (direction) {
                 if (event->type() == QEvent::KeyPress) {
                     // A held button keeps turning, as in the firmware's reader and KOReader:

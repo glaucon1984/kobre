@@ -15,6 +15,14 @@ modified=OFF
 # The tree on the VM is replaced whole; tar keeps the file times, so the build stays incremental.
 { git ls-files -z; git ls-files -z -o --exclude-standard; } | tar --null -czf - -T - |
   ssh "$host" "rm -rf build/pbqt/kobalt && mkdir -p build/pbqt/kobalt && cd build/pbqt/kobalt && tar xzf -"
+# The tree on the VM has no Git data, so the build reads the upstream version (the newest
+# release tag merged, also while a merge is still uncommitted), the full commit and the build
+# number (the first-parent commit count) from source-info.json.
+full=$(git rev-parse HEAD)
+version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' MERGE_HEAD 2>/dev/null ||
+  git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+number=$(git rev-list --first-parent --count HEAD)
+ssh "$host" "printf '{\"commit\":\"$full\",\"version\":\"$version\",\"buildNumber\":$number}\n' > build/pbqt/kobalt/source-info.json"
 ssh "$host" "cd ~/build/pbqt && docker run --rm -u \"\$(id -u):\$(id -g)\" -e HOME=/tmp \
   -e KOBALT_COMMIT=$commit -e KOBALT_COMMIT_MODIFIED=$modified \
   -v \"\$HOME/build/pbqt:/work\" -w /work pbqt-build bash /work/kobalt/platforms/pocketbook/tools/build-kobalt-pb.sh $what"

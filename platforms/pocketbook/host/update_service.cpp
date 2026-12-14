@@ -34,7 +34,7 @@ QString UpdateService::versionName(const QString &version) const {
 
 void UpdateService::attach(ReaderHostServices &services) {
     QPointer<UpdateService> self(this);
-    services.firstPagePainted = [self](std::function<void()> after) {
+    services.lifecycle.firstPagePainted = [self](std::function<void()> after) {
         if (self)
             self->firstPage(std::move(after));
         else
@@ -44,7 +44,7 @@ void UpdateService::attach(ReaderHostServices &services) {
     // reader then shows no update controls, as before.
     if (!updater.environment().installed.valid())
         return;
-    services.checkForUpdate = [self](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
+    services.integrations.checkForUpdate = [self](UpdateChannel channel, UpdateCheckMode mode, UpdateOffer offer) {
         if (self)
             self->check(channel, mode, std::move(offer));
         else

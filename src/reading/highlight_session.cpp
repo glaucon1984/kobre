@@ -82,8 +82,13 @@ bool HighlightSession::excerpts(const QStringList &ids, QVector<HighlightExcerpt
             readFailed("excerpts");
             return false;
         }
-        // Keep the newest rows read, so a refresh after an edit is served here.
+        // An overlapping page needs both its cached excerpts and the ones just read.
         QHash<QString, HighlightExcerpt> kept;
+        for (const auto &id : ids) {
+            const auto cached = known_.constFind(id);
+            if (cached != known_.cend())
+                kept.insert(id, cached.value());
+        }
         for (const auto &h : store_->highlights())
             if (h.detailsLoaded && known_.contains(h.id))
                 kept.insert(h.id, known_.value(h.id));
@@ -389,7 +394,8 @@ void HighlightSession::apply(QVector<Highlight> highlights)
         for (int i = 0; i < previous.size(); ++i)
             oldIndices.insert(previous[i].id, i);
         bool retained = resolved();
-        QVector<int> pages, order;
+        QVector<int> pages, order, bookPages;
+        QStringList printedPages;
         for (const auto &h : current) {
             const int index = oldIndices.value(h.id, -1);
             if (!retained || index < 0 || previous[index].start != h.start
@@ -398,6 +404,11 @@ void HighlightSession::apply(QVector<Highlight> highlights)
                 break;
             }
             pages << pages_.value(index * 2, -1) << pages_.value(index * 2 + 1, -1);
+            if (!bookPages_.isEmpty())
+                bookPages << bookPages_.value(index * 2, -1) << bookPages_.value(index * 2 + 1, -1);
+            if (!printedPages_.isEmpty())
+                printedPages << printedPages_.value(index * 2)
+                             << printedPages_.value(index * 2 + 1);
             order << order_.value(index * 2, -1) << order_.value(index * 2 + 1, -1);
         }
         if (retained) {
@@ -411,10 +422,14 @@ void HighlightSession::apply(QVector<Highlight> highlights)
                 order[indices[rank]] = rank;
             pages_ = std::move(pages);
             order_ = std::move(order);
+            bookPages_ = std::move(bookPages);
+            printedPages_ = std::move(printedPages);
         } else {
             layout_.clear();
             pages_.clear();
             order_.clear();
+            bookPages_.clear();
+            printedPages_.clear();
         }
     }
     if (changed) {
@@ -496,7 +511,7 @@ void HighlightSession::save(const QString &start, const QString &end, const QStr
                              range.end,
                              range.text,
                              {},
-                             QDateTime::currentDateTimeUtc() };
+                             guard->utcNow ? guard->utcNow() : QDateTime::currentDateTimeUtc() };
                 h.color = color.isEmpty() ? (index < 0 ? QStringLiteral("gray") : list[index].color)
                                           : color;
                 h.style = style.isEmpty()

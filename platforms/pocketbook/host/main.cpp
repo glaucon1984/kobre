@@ -8,7 +8,7 @@
 #include "dictionaries/manager.h"
 #include "ui/style/fonts.h"
 #include "ui/style/scale.h"
-#include "reading/reading_density.h"
+#include "support/reading_density.h"
 #include "support/diagnostics.h"
 #include "platform/posix/diagnostics.h"
 #include <QApplication>

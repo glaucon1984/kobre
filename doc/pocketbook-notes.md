@@ -2295,3 +2295,89 @@ above. The device log of that run was not read. Released: the pre-release mark c
 0.14.6 and 0.14.7 stay pre-releases. The guard by model is still unconfirmed: the InkPad 4 has
 run the guard switched on by its file (0.14.6), and no log from that device shows the line
 `cover-key guard on (model ...)` yet.
+
+## Upstream v1.0-beta.12 (2026-12-13): the tree reorganised, and an official PocketBook target
+
+Upstream `v1.0-beta.12` (`288a2bdb`, 413 commits past beta 11) merged into the port. What it
+brings to the reader: definitions and footnotes in a card beside the word, search while Hybrid
+still counts pages with whole-word and match-case options, an interface text size, word
+spacing and a Book Normalization page, a Nitpicks page, reading time in the status bar, a
+menu gesture choice and a long-press duration, immediate highlights, softer dividers and
+interface font weights, better annotation exports, and the pagination and layout fixes of the
+release notes. Every book is laid out again once.
+
+Two things changed around the port:
+
+- **The tree moved.** `platforms/*` became `src/hosts/*` (host code) and `cmake/*` (build
+  files); `src/` is now a set of modules, each a CMake target with a checked include graph;
+  the tests are under `tests/unit` and `tests/integration`. The port stays in
+  `platforms/pocketbook/`.
+- **Upstream has a PocketBook target of its own** (`src/hosts/pocketbook`,
+  `cmake/targets/pocketbook.cmake`, Qt 6 from a prepared SDK image). It is a separate
+  implementation and this branch does not use it. It has no sleep, power-off or boot images of
+  its own, no mirror of highlights into the firmware's Notes, no updater inside the reader and
+  no pacing of page-turn frames; it has a Library (Standalone Mode) with SD-card scanning,
+  colour panels and the Verta's architecture, which this port does not have. Both define
+  `KOBALT_POCKETBOOK` for the shared code; the port's own build switch is
+  `KOBALT_POCKETBOOK_PORT`.
+
+How the merge was made: the Kobo branch's resolution of the shared files (the plugin system on
+the new dictionary controller and System page) was taken as the tree, and the port's hunks in
+shared files were put back with a three-way merge per file (base `kobo-develop`, theirs
+`pocketbook`). Thirty-seven conflicts by Git's count; fifteen files needed work by hand.
+
+What changed in the port:
+
+- **Build.** `platforms/pocketbook/CMakeLists.txt` no longer compiles `src/` as one list: it
+  includes `cmake/dependencies.cmake` and builds the shared modules with
+  `kobalt_add_core_modules(Qt5)`, as the Kobo target does, then adds the host, pbink and the
+  standalone `ReaderController`. The port's definitions (`KOBALT_POCKETBOOK`, the folders) go
+  to every module. The dependency set is found in the cache and linked through the copy in
+  `kobalt-deps/install`, the paths the static Qt was built against; configure stops when the
+  two differ. `tools/kobalt-check` is only the dependency set now, and
+  `tools/rebuild-deps.sh` passes `PB_QT`, because the Qt SDK is part of the set's key (with
+  the default `qt-pb` the check selected another set than the application). The set was
+  rebuilt (`16469fb4722d861c`); its headers did not change, so Qt was kept.
+  `tools/remote-build-kobalt.sh` writes `source-info.json` (version, commit, build number):
+  a tree without Git data needs it for the version.
+- **Refresh hints.** The window properties the host consumed (`reader_full_flash`,
+  `reader_animation_direction`, `reader_page_turn`, `reader_exit_clean_pending`) are gone.
+  Upstream keeps typed hints on the reader window (`platform/api/reader_refresh.h`) and
+  sends a `RefreshHintChange` event when one changes. `Host::eventFilter` reads and consumes
+  them there: `Cleanup` (the flash), `Animation` (the sweep), `PageTurn` (the sleep-image
+  refresh) and `ExitCleanPending`. `host/display.cpp` gained `readerRefreshWindow()`.
+- **Host services.** `ReaderHostServices` is grouped (`display`, `hardware`, `lifecycle`,
+  `integrations`, `diagnostics`); `host/services.cpp` and `update_service.cpp` follow.
+  `openBrowser` takes a mode. `createEmbeddedOpening()` lost its cover flag: the controller
+  sends a cover only when the setting asks for one.
+- **The standalone controller.** Upstream gave it setters for what the port did behind
+  `KOBALT_POCKETBOOK`: the host passes its orientation sensor to the constructor and calls
+  `setDocumentCacheDirectory()` (the parsed-book cache), `setUserDictionaryDirectory()` and
+  `setReadingClock()`. What stays guarded in `src/hosts/standalone/reader.cpp` is the
+  firmware library's part: its row is read as the host progress, the book opens at PBReader's
+  position when that is newer (through the native location, as before), and the reader saves
+  through the library bridge.
+- **Sleep images.** The sleep code moved to a `SleepController`. `composeSleepImage()` (with
+  the power-off image from the same capture) and the cached cover background live there;
+  `composePowerOffImage()` stays on the reader.
+- **KOSync.** The final upload that connects is passed through upstream's `KosyncController`.
+- **Dictionaries.** The download manager is created by a controller now; it gets the reader as
+  parent again, so the host still finds it to stay awake during a download.
+- **Loopback.** The standalone hosts' platform code has a loopback that does nothing; the port
+  keeps the Kobo one it used (`src/platform/CMakeLists.txt`).
+- The port's texts behind `KOBALT_POCKETBOOK`, the page-turn timings, the private-text
+  counters, the cover diagnostics and the `QStringList{...}` fix for Qt 5.15 were carried over.
+  The dictionary chooser's grouping fix of the Kobo branch is on this branch now too.
+
+Checks: the package builds (`PACKAGE OK`) and `kobalt-pocketbook-update-tests --package`
+accepts the ZIP as 0.14.8. Native tests in `kobuild:linux`, full suite: 762 of 766. Failing:
+`build.sourceChecks` (the three `AllowBlocking` reasons of the host, as before),
+`model.diagnostics` (the 30 s limit on the build VM), and two that fail the same way on
+unmodified beta 12 there (`desktop.settingsTextPreviewPages`,
+`lifecycle.readingTimeStatsVisibility`). `platform.pocketbook-update` and
+`platform.pocketbook-launcher` pass.
+
+Not tried on the device when this was written. To look at first: the flash after closing the
+menu, Settings or a KOSync dialog, the page-turn sweep, the lock image after a page turn and
+at standby, the power-off image, a book opened after PBReader moved its position, a dictionary
+download with the device left alone, and the page keys.

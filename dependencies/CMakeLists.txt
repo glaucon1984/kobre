@@ -112,7 +112,7 @@ set(host)
             DOWNLOAD_COMMAND "" UPDATE_COMMAND ""
             CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${environment}
                 "CC=${cc}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}" "CFLAGS=${cflags}"
-                sh <SOURCE_DIR>/configure "--prefix=${prefix}" --disable-shared --enable-static --with-pic ${host}
+                sh <SOURCE_DIR>/configure "--prefix=${prefix}" --disable-shared --enable-static --with-pic ${host} ${lib_OPTIONS}
             BUILD_COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${MAKE_EXECUTABLE}" -j "${KOBALT_DEPENDENCY_JOBS}" ${lib_MAKE_OPTIONS}
             INSTALL_COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${MAKE_EXECUTABLE}" install ${lib_MAKE_OPTIONS}
             BUILD_BYPRODUCTS "${prefix}/lib/${lib_ARCHIVE}"
@@ -130,6 +130,11 @@ set(host)
     endif()
 endfunction()
 
+if(KOBALT_KINDLE)
+    kobalt_source(libmobi PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/libmobi-ordt-labels.patch")
+    kobalt_library(libmobi AUTOTOOLS ARCHIVE libmobi.a OPTIONS --disable-encryption --disable-xmlwriter --without-zlib MAKE_OPTIONS SUBDIRS=src)
+endif()
+
 kobalt_source(freetype PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/freetype-woff2-size.patch")
 foreach(name brotli libwebp harfbuzz fribidi utf8proc libjpeg-turbo xxhash libunibreak koreader-base)
     kobalt_source(${name})
@@ -144,7 +149,7 @@ kobalt_source(lua PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/lua-cmake.patch"
 # Android builds pinned libpng, and so does PocketBook. The Mac reuses libpng from its Qt SDK
 # and Kobo from its prepared SDK, so Kobo keeps the same libpng ABI as Qt; cache.cmake
 # finds those. Qt itself is never configured here.
-if(ANDROID OR KOBALT_POCKETBOOK)
+if(ANDROID OR KOBALT_POCKETBOOK_PORT)
     kobalt_source(libpng)
     kobalt_library(libpng ARCHIVE libpng16.a OPTIONS -DPNG_SHARED=OFF -DPNG_STATIC=ON
         -DPNG_TESTS=OFF -DPNG_TOOLS=OFF)

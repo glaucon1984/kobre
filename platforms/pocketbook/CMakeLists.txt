@@ -1,9 +1,12 @@
-# Kobalt for PocketBook: Kobalt's reader (src/ without the standalone library), the
-# ReaderController from the standalone (desktop and Android) host, with its KOBALT_POCKETBOOK hooks, the pbink inkview
-# platform plugin (pbink/) and a small host (host/), linked into one static-Qt executable.
-# Third-party libraries come prebuilt from KOBALT_DEPS (Kobalt's own dependencies/ recipes, built
-# once by tools/kobalt-check with the same toolchain; tools/rebuild-deps.sh). The reader engine
-# (koblaze, src/engine/blaze/) is built here from this repository, as on Kobo. See doc/building.md.
+# Kobalt for PocketBook: Kobalt's shared modules (src/, as cmake/dependencies.cmake builds them
+# for every product), the ReaderController from the standalone host, the pbink inkview platform
+# plugin (pbink/) and a small host (host/), linked into one static-Qt executable.
+# Third-party libraries come from the shared dependency cache (Kobalt's own dependencies/
+# recipes, built by tools/rebuild-deps.sh with the same toolchain) and are linked through the
+# copy in KOBALT_DEPS, the paths the static Qt was built against. The reader engine
+# (src/engine/blaze/) is built here from this repository, as on Kobo. See doc/building.md.
+# The official PocketBook target (cmake/targets/pocketbook.cmake, src/hosts/pocketbook) is a
+# separate port and is not used here.
 cmake_minimum_required(VERSION 3.22)
 project(KobaltPocketBook LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
@@ -17,23 +20,38 @@ get_filename_component(KOBALT_ROOT "${KOBALT_ROOT}" ABSOLUTE)
 set(KOBALT_DEPS "/work/kobalt-deps" CACHE PATH "Prebuilt Kobalt dependencies: install/")
 set(PB_SYSROOT "/work/sdk/SDK-B288/usr/arm-obreey-linux-gnueabi/sysroot" CACHE PATH "PocketBook SDK sysroot (inkview)")
 set(PB_CACERT "/work/cacert.pem" CACHE FILEPATH "Mozilla CA bundle packaged for TLS (the firmware has no root store Qt finds)")
-set(prefix "${KOBALT_DEPS}/install")
 set(KOBALT_QT_MAJOR 5)
-# CRENGINE_SOURCE and CRENGINE_BUILD: the repository's engine, built against the prefix above.
-include("${KOBALT_ROOT}/dependencies/local-engine.cmake")
-kobalt_local_engine()
+# The dependency set with libpng in it, as the static Qt links it (dependencies/cache.cmake).
+set(KOBALT_POCKETBOOK_PORT ON)
+# The standalone device hosts share one choice of platform implementations (src/platform).
+set(KOBALT_TARGET pocketbook)
 
 find_package(Qt5 REQUIRED COMPONENTS Core Gui Widgets Network Sql Sensors
     FbSupport EventDispatcherSupport ServiceSupport FontDatabaseSupport)
 
-# assets/ takes the pinned eBook Fonts archive from the dependency cache's downloads/, the
-# cache that tools/rebuild-deps.sh publishes the dependency set into.
-include("${KOBALT_ROOT}/dependencies/cache.cmake")
+# The published dependency set and the repository's engine: prefix, CRENGINE_SOURCE and
+# CRENGINE_BUILD, kobalt_engine_archives and the module functions.
 set(KOBALT_DEPENDENCY_CACHE "/work/dependency-cache" CACHE PATH "Shared dependency cache (downloads/ holds the pinned source archives)")
+include("${KOBALT_ROOT}/cmake/dependencies.cmake")
+# One path for the libraries that Qt and Kobalt both link: the copy tools/rebuild-deps.sh keeps.
+foreach(archive lib/libfreetype.a lib/libharfbuzz.a lib/libpng16.a lib/liblua.a)
+    if(NOT EXISTS "${KOBALT_DEPS}/install/${archive}")
+        message(FATAL_ERROR "${KOBALT_DEPS}/install has no ${archive}: run tools/rebuild-deps.sh for this tree first")
+    endif()
+    file(SHA256 "${prefix}/${archive}" published)
+    file(SHA256 "${KOBALT_DEPS}/install/${archive}" linked)
+    if(NOT published STREQUAL linked)
+        message(FATAL_ERROR "${KOBALT_DEPS}/install is not the dependency set of this tree (${archive} differs): run tools/rebuild-deps.sh")
+    endif()
+endforeach()
+list(TRANSFORM kobalt_engine_archives REPLACE "^${prefix}/" "${KOBALT_DEPS}/install/")
+set(prefix "${KOBALT_DEPS}/install")
+set(KOBALT_TEST_PNG "${prefix}/lib/libpng16.a")
+set(KOBALT_TEST_PNG_INCLUDE "${prefix}/include")
+
+# The runtime assets, the version (source-info.json or Git) and the generated strings.
 add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(source "${KOBALT_ROOT}/src")
-file(READ "${KOBALT_ASSETS}/manifest.json" assets)
-string(JSON KOBALT_VERSION GET "${assets}" version)
 # The port's own version, the X.Y.Z of a "pocketbook-vX.Y.Z" release: what the updater compares
 # with the fork's releases (update/release.h). VERSION is raised with each release.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" KOBALT_PB_VERSION LIMIT_COUNT 1)
@@ -44,34 +62,42 @@ endif()
 
 # The generated engine headers, the cache policy, the annotation storage default,
 # kobalt_shared_definitions and kobalt_notice_resources, as on the other platforms.
-include("${KOBALT_ROOT}/platforms/shared-inputs.cmake")
+include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
 set(KOBALT_COMMIT "" CACHE STRING "Source commit, passed by the launcher (tools/remote-build-kobalt.sh)")
 option(KOBALT_COMMIT_MODIFIED "Source has uncommitted changes" OFF)
+if(NOT DEFINED KOBALT_BUILD_NUMBER)
+    include("${KOBALT_ROOT}/cmake/source-info.cmake")
+    kobalt_build_number("${KOBALT_ROOT}" KOBALT_BUILD_NUMBER)
+endif()
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 
-# Like Kobo: the reader without the standalone Library model and view.
+# What the port tells the shared code: its hooks (KOBALT_POCKETBOOK) and its folders.
+set(port_definitions ${kobalt_shared_definitions} KOBALT_POCKETBOOK=1
+    KOBALT_CONFIG_DIR="/mnt/ext1/applications/kobalt/profile"
+    KOBALT_SYSTEM_FONT_DIRECTORY="/mnt/ext1/system/fonts")
+# -mtune: instruction scheduling for the B288's Cortex-A7 in Kobalt's own code, which still runs
+# on any ARMv7. The toolchain file is left alone: its flags key the dependency set and the Qt SDK.
+set(port_options -Wall -Wextra -Wno-missing-field-initializers -mtune=cortex-a7)
+
+kobalt_add_core_modules(Qt5)
+foreach(module IN LISTS kobalt_compiled_modules kobalt_model)
+    get_target_property(kind ${module} TYPE)
+    if(kind STREQUAL "INTERFACE_LIBRARY")
+        continue()
+    endif()
+    target_compile_options(${module} PRIVATE ${port_options})
+    target_compile_definitions(${module} PRIVATE ${port_definitions})
+endforeach()
+
+# Shared sources outside the modules, as cmake/standalone.cmake collects them.
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
-list(FILTER shared EXCLUDE REGEX "/(library|app/library)/")
-# As on Kobo: Activity's book covers use the Library's EPUB cover reader and its thumbnail loader.
-list(APPEND shared
-    "${source}/library/book_metadata.cpp" "${source}/library/book_metadata.h"
-    "${source}/library/cover_thumbnails.cpp" "${source}/library/cover_thumbnails.h")
-# The scenario player belongs to Kobo's evaluation packages only.
-list(FILTER shared EXCLUDE REGEX "/src/scenario/")
-# The engine library has its own build (kobalt_local_engine); only its adapter is Kobalt code.
-list(FILTER shared EXCLUDE REGEX "/src/engine/blaze/")
-file(GLOB_RECURSE engine_adapter CONFIGURE_DEPENDS "${source}/engine/blaze/adapter/*.cpp"
-    "${source}/engine/blaze/adapter/*.h")
-list(APPEND shared ${engine_adapter})
+list(FILTER shared EXCLUDE REGEX "/src/hosts/")
+list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
 set(plugin "${CMAKE_CURRENT_SOURCE_DIR}/pbink")
 set(host "${CMAKE_CURRENT_SOURCE_DIR}/host")
 set(update "${CMAKE_CURRENT_SOURCE_DIR}/update")
-add_executable(kobalt-pb ${shared}
-    "${KOBALT_ROOT}/platforms/standalone/reader.cpp" "${KOBALT_ROOT}/platforms/standalone/reader.h"
-    # No firmware image decoder: the resource server serves a book's images as they are.
-    "${KOBALT_ROOT}/platforms/standalone/native_image.cpp"
-    # The loopback repair for the resource server (plain Linux ioctls, as on Kobo's firmware).
-    "${KOBALT_ROOT}/platforms/kobo/common/loopback.cpp"
+add_executable(kobalt-pb ${kobalt_widget_objects} ${shared}
+    "${source}/hosts/standalone/reader.cpp" "${source}/hosts/standalone/reader.h"
     "${host}/main.cpp" "${host}/host.cpp" "${host}/host.h" "${host}/services.cpp" "${host}/services.h"
     "${host}/display.cpp" "${host}/boot_page.cpp" "${host}/boot_page.h"
     "${host}/orientation_sensor.cpp" "${host}/orientation_sensor.h"
@@ -92,14 +118,11 @@ target_include_directories(kobalt-pb SYSTEM PRIVATE "${CRENGINE_SOURCE}/crengine
     ${Qt5Gui_PRIVATE_INCLUDE_DIRS} ${Qt5Core_PRIVATE_INCLUDE_DIRS} ${Qt5Widgets_PRIVATE_INCLUDE_DIRS}
     ${Qt5FbSupport_PRIVATE_INCLUDE_DIRS} ${Qt5EventDispatcherSupport_PRIVATE_INCLUDE_DIRS}
     ${Qt5ServiceSupport_PRIVATE_INCLUDE_DIRS} ${Qt5FontDatabaseSupport_PRIVATE_INCLUDE_DIRS})
-# -mtune: instruction scheduling for the B288's Cortex-A7 in Kobalt's own code, which still runs
-# on any ARMv7. The toolchain file is left alone: its flags key the dependency set and the Qt SDK.
-target_compile_options(kobalt-pb PRIVATE -Wall -Wextra -Wno-missing-field-initializers -mtune=cortex-a7
-    "-iquote${KOBALT_ROOT}" "-iquote${source}")
-target_compile_definitions(kobalt-pb PRIVATE ${kobalt_shared_definitions} KOBALT_POCKETBOOK=1 QT_STATICPLUGIN
-    KOBALT_PB_VERSION="${KOBALT_PB_VERSION}"
-    KOBALT_CONFIG_DIR="/mnt/ext1/applications/kobalt/profile"
-    KOBALT_SYSTEM_FONT_DIRECTORY="/mnt/ext1/system/fonts")
+target_compile_options(kobalt-pb PRIVATE ${port_options} "-iquote${KOBALT_ROOT}" "-iquote${source}")
+target_compile_definitions(kobalt-pb PRIVATE ${port_definitions} QT_STATICPLUGIN
+    KOBALT_PB_VERSION="${KOBALT_PB_VERSION}")
+set_property(SOURCE "${host}/main.cpp" "${host}/host.cpp" "${host}/update_service.cpp" APPEND PROPERTY
+    COMPILE_DEFINITIONS KOBALT_VERSION="${KOBALT_VERSION}")
 
 # Notices, acknowledgments and the styling preview samples, as the Kobo build embeds them.
 set(qrc "<RCC><qresource prefix=\"/kobalt\">")
@@ -112,30 +135,19 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/notices.qrc" CONTENT "${qrc}"
 qt5_add_resources(compiled_resources "${CMAKE_CURRENT_BINARY_DIR}/notices.qrc")
 target_sources(kobalt-pb PRIVATE ${compiled_resources})
 
-# As on Kobo and Android: route CREngine's glyph loading through Kobalt's wrappers
-# (src/engine/blaze/adapter/font_weight.cpp) by renaming the FreeType calls inside libcrengine.a.
-set(engine "${CMAKE_CURRENT_BINARY_DIR}/libcrengine-reader.a")
-add_custom_command(OUTPUT "${engine}"
-    COMMAND "${CMAKE_OBJCOPY}" --redefine-sym FT_Load_Glyph=kobalt_font_load_glyph
-        --redefine-sym FT_Render_Glyph=kobalt_font_render_glyph "${CRENGINE_BUILD}/libcrengine.a" "${engine}"
-    DEPENDS "${CRENGINE_BUILD}/libcrengine.a" VERBATIM)
-add_custom_target(reader-engine DEPENDS "${engine}")
+# As on Kobo and Android: route the engine's glyph loading through Kobalt's wrappers by
+# renaming the FreeType calls inside libcrengine.a.
+kobalt_prepare_reader_engine(reader-engine engine)
 add_dependencies(kobalt-pb reader-engine)
 add_dependencies(reader-engine kobalt-local-engine)
 add_dependencies(kobalt-pb kobalt-local-engine)
 
 target_link_directories(kobalt-pb PRIVATE "${prefix}/lib" "${PB_SYSROOT}/usr/local/lib")
-target_link_libraries(kobalt-pb PRIVATE
+target_link_libraries(kobalt-pb PRIVATE ${kobalt_modules}
     Qt5::Widgets Qt5::Network Qt5::Sensors Qt5::Sql
     Qt5::FbSupport Qt5::EventDispatcherSupport Qt5::ServiceSupport Qt5::FontDatabaseSupport
     Qt5::QJpegPlugin Qt5::QGifPlugin
-    "${engine}"
-    "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
-    "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" "${prefix}/lib/libfreetype.a"
-    "${prefix}/lib/libbrotlidec.a" "${prefix}/lib/libbrotlicommon.a"
-    "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
-    "${prefix}/lib/libfribidi.a" "${prefix}/lib/libunibreak.a" "${prefix}/lib/liblua.a"
-    "${prefix}/lib/libpng16.a"
+    "${engine}" ${kobalt_engine_archives}
     inkview z dl pthread)
 target_link_options(kobalt-pb PRIVATE
     "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive")
