@@ -24,6 +24,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
@@ -415,6 +416,15 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
             "The latest book keeps its exact identity");
     require(percent(converted) == -1, "The Library excludes converted text books");
     if (!usb && disable == DisableLibrary::No) {
+        // A page button or a Bluetooth remote turns the Library's pages while no book is open.
+        const auto keyTaken = [&](int key) {
+            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+            QApplication::sendEvent(&session, &press);
+            return press.isAccepted();
+        };
+        require(keyTaken(Qt::Key_Right) && keyTaken(Qt::Key_Left),
+                "The Library takes the page keys while no book is open");
+        require(!keyTaken(Qt::Key_A), "The Library leaves other keys alone");
         const auto click = [start](const char *name) {
             auto *button = start->library()->findChild<QAbstractButton *>(name);
             require(button && button->isVisible() && button->isEnabled(), name);

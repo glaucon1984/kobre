@@ -8,6 +8,7 @@
 #include <memory>
 #include <utility>
 
+class QKeyEvent;
 class QStackedWidget;
 
 namespace kobalt {
@@ -95,6 +96,7 @@ signals:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     ReadingCpus cpus;
@@ -106,6 +108,9 @@ private:
     QWidget *switchFrame = nullptr;
     std::function<void()> afterClose;
     std::function<bool()> libraryEnabled;
+    // A page button or a Bluetooth remote turns the Library's pages while no book is open.
+    std::function<int(QKeyEvent *)> pageButtonDirection;
+    std::function<void(QObject *, QKeyEvent *)> remoteKeyActivity;
     bool failed = false, asleep = false;
     // The Library returned when the book hid, before its engine drained.
     bool returnedEarly = false;

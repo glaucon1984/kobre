@@ -21,8 +21,11 @@
 #include <QScreen>
 #include <QFile>
 #include <QFileInfo>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QStackedWidget>
+#include <QTextEdit>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -90,6 +93,11 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     layout->addWidget(stack, 1);
     const auto hostServices = services();
     libraryEnabled = hostServices.integrations.showKobaltLibrary;
+    // Nickel delivers the keys to whichever of its widgets has the focus, so they are read
+    // from the application, as the reader reads them while a book is open.
+    pageButtonDirection = hostServices.hardware.pageButtonDirection;
+    remoteKeyActivity = hostServices.hardware.remoteKeyActivity;
+    qApp->installEventFilter(this);
     start = new shell::StartScreen(hostServices.display.presentation, store,
                                    hostServices.display.textScale, stack, this->root,
                                    QGraphicsItem::NoCache, hostServices.integrations.providerIds);
@@ -440,6 +448,32 @@ void LibrarySession::finish(std::function<void()> done, CloseReason reason)
     }
     afterClose = std::move(done);
     controller.requestClose(reason);
+}
+
+bool LibrarySession::eventFilter(QObject *watched, QEvent *event)
+{
+    const auto type = event->type();
+    if ((type != QEvent::KeyPress && type != QEvent::KeyRelease) || !pageButtonDirection || asleep
+        || !isVisible() || !controller.idle() || stack->currentWidget() != start
+        || !start->libraryShown())
+        return QWidget::eventFilter(watched, event);
+    auto *key = static_cast<QKeyEvent *>(event);
+    // Nickel also sends Left and Right when its on-screen cursor keys are tapped.
+    auto *focus = QApplication::focusWidget();
+    if ((key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)
+        && (qobject_cast<QLineEdit *>(focus) || qobject_cast<QTextEdit *>(focus)))
+        return QWidget::eventFilter(watched, event);
+    const int direction = pageButtonDirection(key);
+    if (!direction)
+        return QWidget::eventFilter(watched, event);
+    if (type == QEvent::KeyPress) {
+        if (remoteKeyActivity)
+            remoteKeyActivity(this, key);
+        if (!key->isAutoRepeat())
+            start->library()->pageButton(direction);
+    }
+    event->accept();
+    return true;
 }
 
 void LibrarySession::showEvent(QShowEvent *event)
