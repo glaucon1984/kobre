@@ -2480,3 +2480,82 @@ upload at standby with Wi-Fi off, the schedule's texts, a highlight added and li
 same sitting, Settings search, the lock image after the Zen menu was open, and an X-Ray card
 chosen from a card beside the word (its height, and the definition's when going back).
 
+## The fork is named Kobre (2026-12-27)
+
+Upstream's fork rules (README, "Publishing a fork") reserve the name Kobalt for the original
+project and ask a published fork for another name, a notice at the top of its README and a
+line on About saying it is a fork of Kobalt. The name chosen is Kobre: the Spanish *cobre*,
+copper, the element beside nickel and cobalt, with a K for Kobo.
+
+How it is done, so that upstream keeps merging:
+
+- **One place.** `cmake/app-name.cmake` holds the name. `cmake/strings.cmake` writes the
+  interface strings with it in place of "Kobalt" when it generates the table, so
+  `assets/en.strings` stays upstream's text; code that needs the name reads `app.name`.
+  Four strings keep the original name and are listed there: `about.fork_notice` (new, shown
+  under the wordmark on About), the credits heading of the original project, and the names of
+  two built-in presets, which a profile may already hold.
+- **Only what a reader sees.** The folders (`applications/kobalt`, `.adds/kobalt`), the
+  launcher `kobalt.app`, the binary, the package and asset names the updaters look for, the
+  build variables and the KOSync device name stay. The device name is compared with what a
+  device uploaded before, so changing it would make a reader's own progress look like another
+  device's.
+- **Tests keep upstream's name.** The desktop build and the adapter tests (`KOBALT_TARGET`
+  desktop, or `KOBALT_BUILD_TESTS`) are generated with "Kobalt", which their expectations
+  spell out; `build.strings` checks the substitution.
+- **The port's own texts** (the start message, the update notices) read `app.name`. "This is
+  Kobre for PocketBook X now (Kobalt vY)" keeps the second name: it is the upstream release
+  the build is made from.
+- **The home screen.** The firmware takes the app's name from `@kobalt=` in
+  `system/language/en.txt` and the title of `U_kobalt` in `system/config/desktop/view.json`,
+  which only the USB installers wrote. The package now carries the name in a `name` file at
+  its root, beside the icons and outside what the updater stages, and the three installers
+  set it. An update from inside the reader runs no installer, so the reader corrects both
+  files at its start when they name it differently (`update/home_entry.cpp`, checked in
+  `platform.pocketbook-update`); the firmware shows it from its next start. An entry that no
+  installer made is left alone. The installers also keep the first `view.json.before-kobalt`
+  now: until this change every re-registration replaced that backup, and the install of this
+  build replaced the one on the Era Lite with a copy that already had Kobalt's entry.
+- **Documents.** The README opens with the notice; this port's guide (`doc/pocketbook.md`)
+  and the README's PocketBook section say Kobre for the app and Kobalt for the original.
+  The rest of upstream's documentation is left as written.
+
+Updates after the repository is renamed: both updaters follow HTTPS redirects by hand, up to
+five. GitHub answers the old address of a renamed repository with a redirect for the release
+list and the release assets, and serves raw files (the Kobo channel files on the `ota` branch)
+under the old name directly; this was checked against two long-renamed public repositories,
+not against this one. So builds that still name `glaucon1984/kobalt` keep finding releases
+after a rename, as long as no new repository takes the old name. Not renamed yet, and no
+release made, when this was written.
+
+Also in this build, from the first evening with RC 1 on the devices:
+
+- **Recent books is missing here** because upstream feeds it from Kobalt Library's shelf
+  (`ReaderLifecycleController::enableRecentBooks(library::Store &)`), which this port does not
+  run: it opens books from the firmware's library. It would need a list read from the
+  firmware's library database, as the Kobo host has one from Nickel's
+  (`hosts/kobo/common/reader_recent.cpp`).
+- **Page keys in Kobalt Library on Kobo** (the Kobo branch): upstream's Kobo host did not pass
+  the page buttons or a Bluetooth remote to the Library, as its Android and PocketBook hosts
+  do. The Library session reads them now (`pewter.library-tab` checks it).
+
+Checks for this build: the full native suite on this branch, 954 of 961, with no failure that
+is new: the source check's three `AllowBlocking` reasons, the two storage tests at the VM's
+30 s limit, upstream's Kindle update test, and `desktop.globalLayout` in its three modes
+(the VM's timing: it passed in all three one run earlier). The Kobo adapter tests, 18 of 18.
+Both packages build; the Kobo package's checks and `kobalt-pocketbook-update-tests --package`
+pass. Installed on the Clara BW and the Era Lite over USB as test builds (build 531 and
+0.14.8, the installed numbers), not committed.
+
+Two things the first try of that build found, fixed the same evening:
+
+- **The loading screen still said Kobalt when a book was opened from Kobalt Library on Kobo.**
+  That screen is the opening dialog before it has progress to show, and it paints the
+  wordmark from outlines kept in the source (`ui/controls/brand_wordmark.h`), not from the
+  `app.wordmark` string that the other loading screens use. `paintBrandSplash()` keeps the
+  outlines for the original name and sets any other name from the same face at the outlines'
+  size and baseline. The shaping warm-up of the opening fonts uses the wordmark string too.
+- **The checklist of features to hide offered Recent books on the port**, where the button
+  never shows. The port now defines `KOBALT_POCKETBOOK_PORT` for the code as well (it was a
+  CMake variable only; `KOBALT_POCKETBOOK` is shared with upstream's own PocketBook target,
+  which has a shelf), and the checklist and its summary leave that row out under it.

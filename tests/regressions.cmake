@@ -433,7 +433,7 @@ target_compile_definitions(kobalt-multilingual-tests PRIVATE
 # against a release host on the loopback interface; the launcher that swaps an update in runs
 # against a folder that stands for the device's storage.
 kobalt_regressions(platform hosts/pocketbook_port/pocketbook_update)
-foreach(part release transfer stage updater)
+foreach(part release transfer stage updater home_entry)
     target_sources(kobalt-pocketbook-update-tests PRIVATE
         "${KOBALT_ROOT}/platforms/pocketbook/update/${part}.cpp" "${KOBALT_ROOT}/platforms/pocketbook/update/${part}.h")
 endforeach()

@@ -17,6 +17,9 @@ pkg=${2:-$root/build/pocketbook/kobalt-pb.tar.gz}
 [ -f "$pkg" ] || { echo "$pkg missing: download a release or run tools/remote-build-kobalt.sh"; exit 1; }
 tmp=$(mktemp -d)
 tar xzf "$pkg" -C "$tmp"
+# The name the package shows, for the home screen (packages before the rename carry none).
+name=Kobalt
+[ -f "$tmp/name" ] && name=$(head -n 1 "$tmp/name" | tr -d '\r')
 mkdir -p "$mnt/applications/kobalt"
 cp "$tmp/kobalt.app" "$mnt/applications/kobalt.app"
 # The firmware runs file handlers from system/bin (KOReader and better-stats register there too).
@@ -45,7 +48,7 @@ if [ -z "${KOBALT_KEEP_DEFAULT_READER:-}" ] && [ -f "$cfg" ] && ! grep -q '^epub
     sed -i -E '/^epub:/ { s/,kobalt\.app//; s/^(epub:[^:]*:[^:]*:)/\1kobalt.app,/ }' "$cfg"
     echo "extensions.cfg epub line now (Kobalt the default): $(grep '^epub:' "$cfg")"
 fi
-python3 "$here/pocketbook-desktop.py" "$mnt" ${KOBALT_RESET_HANDLERS:+--reset-handlers}
+python3 "$here/pocketbook-desktop.py" "$mnt" --name "$name" ${KOBALT_RESET_HANDLERS:+--reset-handlers}
 ls -la "$mnt/applications/kobalt.app" "$mnt/applications/kobalt/kobalt-pb"
 du -sh "$mnt/applications/kobalt/assets"
 echo "installed; eject, long-press an EPUB > Open with > kobalt"

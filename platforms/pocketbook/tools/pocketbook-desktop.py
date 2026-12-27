@@ -1,9 +1,10 @@
 """Register Kobalt on the PocketBook home screen and keep the library clean. Idempotent.
 
-  python pocketbook-desktop.py <mount, e.g. L:> [--reset-handlers]
+  python pocketbook-desktop.py <mount, e.g. L:> [--name <app name>] [--reset-handlers]
 
 - copies the icons from platforms/pocketbook/device/ to applications/icons/
-- adds "@kobalt=Kobalt" to system/language/en.txt (display name of applications/kobalt.app)
+- sets "@kobalt=<app name>" in system/language/en.txt (display name of applications/kobalt.app);
+  the name is the package's (its "name" file, passed with --name), "Kobalt" without one
 - adds a "U_kobalt" block inside the "applications" object of system/config/desktop/view.json and
   "U_kobalt" to the @General group (backup saved next to it), as done for KOReader
 - removes files the library would index as books from Kobalt's folders (*.txt logs, the
@@ -20,6 +21,9 @@ mount = sys.argv[1] if len(sys.argv) > 1 else "L:"
 if mount.endswith(":"):
     mount += "\\"  # "L:" alone would be drive-relative on Windows
 reset_handlers = "--reset-handlers" in sys.argv
+app_name = "Kobalt"
+if "--name" in sys.argv[2:-1]:
+    app_name = sys.argv[sys.argv.index("--name", 2) + 1].strip() or app_name
 here = os.path.dirname(os.path.abspath(__file__))
 icons_src = os.path.join(here, "..", "device")
 
@@ -33,10 +37,14 @@ print("icons:", icons_dst)
 # 2. display name
 lang = os.path.join(mount, "system", "language", "en.txt")
 lines = open(lang, encoding="utf-8").read().splitlines() if os.path.exists(lang) else []
-if not any(l.startswith("@kobalt=") for l in lines):
-    lines.append("@kobalt=Kobalt")
+wanted = "@kobalt=" + app_name
+if wanted not in lines:
+    if any(l.startswith("@kobalt=") for l in lines):
+        lines = [wanted if l.startswith("@kobalt=") else l for l in lines]
+    else:
+        lines.append(wanted)
     open(lang, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
-    print("name: added @kobalt=Kobalt to", lang)
+    print("name: set", wanted, "in", lang)
 else:
     print("name: already in", lang)
 
@@ -46,7 +54,7 @@ view = json.load(open(view_path, encoding="utf-8"))
 apps = view.setdefault("applications", {})
 block = {
     "path": "/mnt/ext1/applications/kobalt.app",
-    "title": "Kobalt",
+    "title": app_name,
     "icon": "/mnt/ext1/applications/icons/desktop_app_kobalt.bmp",
     "focused_icon": "/mnt/ext1/applications/icons/desktop_app_kobalt_f.bmp",
 }
@@ -73,9 +81,11 @@ for group in general_groups(view.get("view")):
         group["apps"].append("U_kobalt")
         changed = True
 if changed:
-    shutil.copyfile(view_path, view_path + ".before-kobalt")
+    # The first backup is the firmware's own file: a later change must not replace it.
+    if not os.path.exists(view_path + ".before-kobalt"):
+        shutil.copyfile(view_path, view_path + ".before-kobalt")
     json.dump(view, open(view_path, "w", encoding="utf-8", newline="\n"), indent=2, ensure_ascii=False)
-    print("view.json: U_kobalt added (backup view.json.before-kobalt)")
+    print("view.json: U_kobalt set (backup view.json.before-kobalt)")
 else:
     print("view.json: already registered")
 

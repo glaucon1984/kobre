@@ -1,6 +1,7 @@
 // The PocketBook port's updater, off the device: which release it picks, how it downloads one,
 // what it accepts as a package and what it leaves for the launcher. The launcher's own half is
 // tests/pocketbook_launcher.sh.
+#include "update/home_entry.h"
 #include "update/release.h"
 #include "update/stage.h"
 #include "update/transfer.h"
@@ -162,6 +163,7 @@ QByteArray package(const QString &version,
         { "kobalt/assets/hyph/noise.pattern", noise(200000), false },
         { "icons/desktop_app_kobalt.bmp", "icon", false },
         { "install-kobalt.ps1", "installer", false },
+        { "name", "Kobre\n", false },
     };
     if (change)
         change(members);
@@ -868,6 +870,59 @@ int checkPackage(const QString &path, const QString &version)
 }
 } // namespace
 
+// The home screen's name for the app follows the name the reader shows: only an entry that an
+// installer made is rewritten, and nothing else in the firmware's two files moves.
+void checkHomeEntry()
+{
+    const QByteArray language("@koreader=KOReader\r\n@kobalt=Kobalt\r\n@other=Kobalt\n");
+    require(namedLanguageFile(language, "Kobre")
+                    == "@koreader=KOReader\r\n@kobalt=Kobre\r\n@other=Kobalt\n",
+            "the app's line of the language file takes the name");
+    require(namedLanguageFile("@kobalt=Kobre\n", "Kobre").isEmpty()
+                    && namedLanguageFile("@koreader=KOReader\n", "Kobre").isEmpty()
+                    && namedLanguageFile(language, "Ko\"bre").isEmpty()
+                    && namedLanguageFile(language, QString()).isEmpty(),
+            "a right, missing or unwritable name leaves the language file alone");
+    const QByteArray view(R"json({
+  "applications": {
+    "U_koreader": { "path": "/mnt/ext1/applications/koreader.app", "title": "Kobalt" },
+    "U_kobalt": {
+      "path": "/mnt/ext1/applications/kobalt.app",
+      "title": "Kobalt",
+      "icon": "/mnt/ext1/applications/icons/desktop_app_kobalt.bmp"
+    },
+    "_comment": "Kobalt"
+  }
+})json");
+    auto expected = view;
+    expected.replace("\"title\": \"Kobalt\",", "\"title\": \"Kobre\",");
+    require(expected != view && namedHomeView(view, "Kobre") == expected,
+            "only the title of the app's block of the home view takes the name");
+    require(namedHomeView(expected, "Kobre").isEmpty()
+                    && namedHomeView("{\"applications\":{}}", "Kobre").isEmpty(),
+            "a right or missing block leaves the home view alone");
+    QTemporaryDir storage;
+    const auto languagePath = storage.filePath("system/language/en.txt");
+    const auto viewPath = storage.filePath("system/config/desktop/view.json");
+    require(QDir().mkpath(storage.filePath("system/language"))
+                    && QDir().mkpath(storage.filePath("system/config/desktop")),
+            "folders of the firmware's files");
+    const auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const auto read = [](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    require(!nameHomeEntry(storage.path(), "Kobre"), "no files, nothing written");
+    require(write(languagePath, language) && write(viewPath, view), "the firmware's files");
+    require(nameHomeEntry(storage.path(), "Kobre") && read(viewPath) == expected
+                    && read(languagePath).contains("@kobalt=Kobre\r\n"),
+            "both files take the name");
+    require(!nameHomeEntry(storage.path(), "Kobre"), "a second start writes nothing");
+}
+
 // The updater's release choice, transfer, staging and worker; see the comment on each check.
 int main(int argc, char **argv)
 {
@@ -880,6 +935,8 @@ int main(int argc, char **argv)
     checkLauncherFiles();
     checkTransfer();
     checkUpdater();
-    qInfo("PASS: versions, release selection, staging, launcher files, transfer and the update job");
+    checkHomeEntry();
+    qInfo("PASS: versions, release selection, staging, launcher files, transfer, the update job "
+          "and the home screen entry");
     return 0;
 }

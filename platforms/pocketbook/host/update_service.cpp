@@ -30,7 +30,7 @@ UpdateService::UpdateService(Host *owner, const QString &root, update::LauncherR
 }
 
 QString UpdateService::versionName(const QString &version) const {
-    return QStringLiteral("Kobalt for PocketBook %1").arg(version);
+    return QStringLiteral("%1 for PocketBook %2").arg(strings::get("app.name"), version);
 }
 
 void UpdateService::attach(ReaderHostServices &services) {
@@ -195,7 +195,8 @@ void UpdateService::startInstall() {
                     else if (result.canRetry)
                         showOutcome(strings::get("about.update_download_failed"), true);
                     else
-                        showOutcome(QStringLiteral("Kobalt couldn’t install the update. %1.").arg(result.error),
+                        showOutcome(QStringLiteral("%1 couldn’t install the update. %2.")
+                                            .arg(strings::get("app.name"), result.error),
                                     false);
                 });
         if (!started) {
@@ -350,6 +351,7 @@ void UpdateService::firstPage(std::function<void()> after) {
     QString message;
     switch (kind) {
     case Kind::Updated:
+        // The second version is the upstream release this one is built on, under its own name.
         message = QStringLiteral("This is %1 now (Kobalt %2).")
                           .arg(versionName(installed), QStringLiteral(KOBALT_VERSION));
         break;
@@ -373,7 +375,7 @@ void UpdateService::firstPage(std::function<void()> after) {
         break;
     }
     auto *notice = new ui::NoticeModal(
-            reader, {message, updated ? QStringLiteral("Kobalt was updated") : strings::get("about.update_title"), {}},
+            reader, {message, updated ? QStringLiteral("%1 was updated").arg(strings::get("app.name")) : strings::get("about.update_title"), {}},
             {strings::get("common.ok"), "closePocketbookUpdate"});
     notice->setObjectName("pocketbookUpdateNotice");
     dialog = notice;

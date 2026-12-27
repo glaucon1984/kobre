@@ -72,7 +72,9 @@ endif()
 configure_file("${source}/support/build_info.h.in" build_info.h @ONLY)
 
 # What the port tells the shared code: its hooks (KOBALT_POCKETBOOK) and its folders.
-set(port_definitions ${kobalt_shared_definitions} KOBALT_POCKETBOOK=1
+# KOBALT_POCKETBOOK is shared with upstream's own PocketBook target (src/hosts/pocketbook);
+# KOBALT_POCKETBOOK_PORT marks what holds for this port only.
+set(port_definitions ${kobalt_shared_definitions} KOBALT_POCKETBOOK=1 KOBALT_POCKETBOOK_PORT=1
     KOBALT_CONFIG_DIR="/mnt/ext1/applications/kobalt/profile"
     KOBALT_SYSTEM_FONT_DIRECTORY="/mnt/ext1/system/fonts")
 # -mtune: instruction scheduling for the B288's Cortex-A7 in Kobalt's own code, which still runs
@@ -110,6 +112,7 @@ add_executable(kobalt-pb ${kobalt_widget_objects} ${shared}
     "${host}/update_service.cpp" "${host}/update_service.h"
     "${update}/release.cpp" "${update}/release.h" "${update}/transfer.cpp" "${update}/transfer.h"
     "${update}/stage.cpp" "${update}/stage.h" "${update}/updater.cpp" "${update}/updater.h"
+    "${update}/home_entry.cpp" "${update}/home_entry.h"
     "${plugin}/main.cpp" "${plugin}/pbinkintegration.cpp" "${plugin}/pbinkintegration.h"
     "${plugin}/pbinkscreen.cpp" "${plugin}/pbinkscreen.h" "${plugin}/pbinkevents.cpp" "${plugin}/pbinkevents.h")
 target_include_directories(kobalt-pb PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}" "${host}" "${plugin}")
@@ -158,6 +161,14 @@ target_link_options(kobalt-pb PRIVATE
 # reader, which reads ZIP archives already (kobalt/version tells it which release the files are).
 set(package "${CMAKE_CURRENT_BINARY_DIR}/package")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/package-version" CONTENT "${KOBALT_PB_VERSION}\n")
+# The name the package shows (cmake/app-name.cmake), for the USB installers, which register it
+# on the home screen. It sits beside the icons, outside what the updater stages.
+include("${KOBALT_ROOT}/cmake/app-name.cmake")
+kobalt_app_name(KOBALT_APP_NAME)
+if(KOBALT_APP_NAME STREQUAL "")
+    message(FATAL_ERROR "cmake/app-name.cmake gave no app name")
+endif()
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/package-name" CONTENT "${KOBALT_APP_NAME}\n")
 add_custom_target(package
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${package}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${package}/kobalt"
@@ -171,8 +182,9 @@ add_custom_target(package
     # CA bundle for TLS (Mozilla's, fetched by the build host); the launcher points OpenSSL at it.
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${PB_CACERT}" "${package}/kobalt/cacert.pem"
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/package-version" "${package}/kobalt/version"
-    COMMAND "${CMAKE_COMMAND}" -E chdir "${package}" "${CMAKE_COMMAND}" -E tar czf "${CMAKE_CURRENT_BINARY_DIR}/kobalt-pb.tar.gz" -- kobalt kobalt.app icons install-kobalt.ps1
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/package-name" "${package}/name"
+    COMMAND "${CMAKE_COMMAND}" -E chdir "${package}" "${CMAKE_COMMAND}" -E tar czf "${CMAKE_CURRENT_BINARY_DIR}/kobalt-pb.tar.gz" -- kobalt kobalt.app icons install-kobalt.ps1 name
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_CURRENT_BINARY_DIR}/kobalt-pb.zip"
-    COMMAND "${CMAKE_COMMAND}" -E chdir "${package}" "${CMAKE_COMMAND}" -E tar cf "${CMAKE_CURRENT_BINARY_DIR}/kobalt-pb.zip" --format=zip -- kobalt kobalt.app icons install-kobalt.ps1
+    COMMAND "${CMAKE_COMMAND}" -E chdir "${package}" "${CMAKE_COMMAND}" -E tar cf "${CMAKE_CURRENT_BINARY_DIR}/kobalt-pb.zip" --format=zip -- kobalt kobalt.app icons install-kobalt.ps1 name
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     DEPENDS kobalt-pb ${KOBALT_ASSET_INPUTS} VERBATIM)

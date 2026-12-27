@@ -3,6 +3,7 @@
 #include "host.h"
 #include "firmware_power.h"
 #include "update_service.h"
+#include "update/home_entry.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include "dictionaries/manager.h"
@@ -10,6 +11,7 @@
 #include "ui/style/scale.h"
 #include "support/reading_density.h"
 #include "support/diagnostics.h"
+#include "support/strings.h"
 #include "platform/posix/diagnostics.h"
 #include <QApplication>
 #include <unistd.h>
@@ -241,6 +243,10 @@ int main(int argc, char **argv) {
     QDir().mkpath(profile);
     QDir().mkpath(base + "/fonts");
     initializeDiagnostics(profile + "/diagnostics");
+    // The home screen's name for the app follows the name the reader shows, also after an
+    // update from inside the reader (update/home_entry.h). The firmware reads it at its start.
+    if (pocketbook::update::nameHomeEntry(QDir::cleanPath(base + "/../.."), strings::get("app.name")))
+        qInfo("kobalt-pb: the home screen entry is named %s now", qPrintable(strings::get("app.name")));
     QDir().mkpath(base + "/dictionaries");
     importDictionaries(base + "/dictionaries", profile + "/config/dictionaries");
     removeDictionaryReadmes(profile + "/config/dictionaries");
@@ -252,9 +258,9 @@ int main(int argc, char **argv) {
     if (argc > 1)
         host.startPath = QString::fromLocal8Bit(argv[1]);
     else
-        host.startMessage = QObject::tr("Kobalt %1 for PocketBook\n\nOpen an EPUB with \"Open with\" from the "
+        host.startMessage = QObject::tr("%1 %2 for PocketBook\n\nOpen an EPUB with \"Open with\" from the "
                                         "library.\n\nTap or press a key to leave.")
-                                .arg(QStringLiteral(KOBALT_VERSION));
+                                .arg(strings::get("app.name"), QStringLiteral(KOBALT_VERSION));
     // First frame after inkview's EVT_SHOW (the firmware re-applies its orientation right before it).
     auto *native = QGuiApplication::platformNativeInterface();
     QObject *notifier = nullptr;

@@ -11,8 +11,8 @@
 namespace kobalt::pocketbook::update {
 Source Source::github()
 {
-    return { QUrl(QStringLiteral("https://api.github.com/repos/glaucon1984/kobalt/releases")),
-             QUrl(QStringLiteral("https://github.com/glaucon1984/kobalt/releases/download/")) };
+    return { QUrl(QStringLiteral("https://api.github.com/repos/glaucon1984/kobre/releases")),
+             QUrl(QStringLiteral("https://github.com/glaucon1984/kobre/releases/download/")) };
 }
 
 Transfer::Transfer(Source from, StopFlag flag)

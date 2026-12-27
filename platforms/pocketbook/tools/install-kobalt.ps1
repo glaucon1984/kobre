@@ -69,9 +69,16 @@ function Ensure-Dir([string]$path) { if (-not (Test-Path $path)) { New-Item -Ite
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kobalt-install-" + [System.IO.Path]::GetRandomFileName())
 Ensure-Dir $tmp
 $iconNames = "desktop_app_kobalt.bmp", "desktop_app_kobalt_f.bmp"
+# The name the package shows, for the home screen (packages before the rename carry none).
+$appName = "Kobalt"
 try {
     & $tar.Source -xzf $Package -C $tmp
     if ($LASTEXITCODE -ne 0) { throw "tar failed to unpack $Package" }
+    $nameFile = Join-Path $tmp "name"
+    if (Test-Path $nameFile) {
+        $first = @((Read-Text $nameFile) -split "`r?`n")[0].Trim()
+        if ($first -ne "") { $appName = $first }
+    }
     # Home-screen icons: from the package (releases since 0.2.0 carry them), else from the checkout.
     $iconsSrc = Join-Path $tmp "icons"
     if (-not (Test-Path (Join-Path $iconsSrc $iconNames[0]))) { $iconsSrc = Join-Path $here "..\device" }
@@ -141,10 +148,15 @@ Write-Host "icons: $iconsDst"
 $lang = Join-Path $Mount "system\language\en.txt"
 $langLines = @()
 if (Test-Path $lang) { $langLines = @((Read-Text $lang) -split "`r?`n" | Where-Object { $_ -ne "" }) }
-if (-not ($langLines | Where-Object { $_ -like "@kobalt=*" })) {
-    $langLines += "@kobalt=Kobalt"
+$wanted = "@kobalt=$appName"
+if (-not ($langLines -ccontains $wanted)) {
+    if ($langLines | Where-Object { $_ -like "@kobalt=*" }) {
+        $langLines = @($langLines | ForEach-Object { if ($_ -like "@kobalt=*") { $wanted } else { $_ } })
+    } else {
+        $langLines += $wanted
+    }
     Write-Text $lang (($langLines -join "`n") + "`n")
-    Write-Host "name: added @kobalt=Kobalt to $lang"
+    Write-Host "name: set $wanted in $lang"
 } else {
     Write-Host "name: already in $lang"
 }
@@ -159,7 +171,7 @@ if (-not ($view.PSObject.Properties.Name -contains "applications")) {
 $apps = $view.applications
 $block = [ordered]@{
     path = "/mnt/ext1/applications/kobalt.app"
-    title = "Kobalt"
+    title = $appName
     icon = "/mnt/ext1/applications/icons/desktop_app_kobalt.bmp"
     focused_icon = "/mnt/ext1/applications/icons/desktop_app_kobalt_f.bmp"
 }
@@ -199,12 +211,13 @@ function Add-ToGeneralGroups($node) {
 }
 if ($view.PSObject.Properties.Name -contains "view") { Add-ToGeneralGroups $view.view }
 if ($changed) {
-    Copy-Item $viewPath "$viewPath.before-kobalt" -Force
+    # The first backup is the firmware's own file: a later change must not replace it.
+    if (-not (Test-Path "$viewPath.before-kobalt")) { Copy-Item $viewPath "$viewPath.before-kobalt" -Force }
     $json = $view | ConvertTo-Json -Depth 100
     # Windows PowerShell 5.1 escapes a few characters that JSON does not require escaped.
     $json = $json -replace '\\u0026', '&' -replace '\\u0027', "'" -replace '\\u003c', '<' -replace '\\u003e', '>'
     Write-Text $viewPath ($json -replace "`r`n", "`n")
-    Write-Host "view.json: U_kobalt added (backup view.json.before-kobalt)"
+    Write-Host "view.json: U_kobalt set (backup view.json.before-kobalt)"
 } else {
     Write-Host "view.json: already registered"
 }
