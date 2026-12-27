@@ -2,7 +2,7 @@
 
 #include "fixture.h"
 
-#include "app/reader/panels/dictionary_panel.h"
+#include "app/reader/dictionaries/dictionary_panel.h"
 #include "ui/controls/paged_text.h"
 
 #include <QDynamicPropertyChangeEvent>
@@ -335,6 +335,41 @@ void DesktopTests::pluginDefinitionEntryKeepsDefinition()
     QVERIFY(fixture.press(qPrintable(current)));
     QTRY_VERIFY(!fixture.visible("dictionaryChoices"));
     QCOMPARE(definition->html(), html);
+
+    // Beside the word, a card and the definition behind it each fit their own text.
+    QWidget surface;
+    surface.resize(ui::px(1072), ui::px(1448));
+    surface.show();
+    DictionaryPanel beside(&surface);
+    beside.setCardMode(true, false);
+    beside.setChoices({ { "first", "First" } });
+    result = {};
+    result.received = true;
+    result.dictionaryId = "first";
+    result.html = QStringLiteral("<p>A short definition.</p>").repeated(6);
+    const QRect anchor(ui::px(100), ui::px(100), ui::px(60), ui::px(40));
+    beside.open("word", result, anchor, false, 0, {}, surface.rect());
+    const auto fitted = beside.geometry();
+    auto *body = static_cast<ui::PagedText *>(beside.findChild<QWidget *>("dictionaryDefinition"));
+    QCOMPARE(body->pages(), 1);
+    beside.addPluginCard({ "card", pluginCardName, "Card", "<p>Card</p>", {} });
+    QCOMPARE(beside.geometry(), fitted);
+    const auto choose = [&](const QString &name) {
+        beside.findChild<QPushButton *>("dictionarySelect")->click();
+        auto *choices = beside.findChild<QWidget *>("dictionaryChoices");
+        for (auto *row : choices->findChildren<QPushButton *>())
+            if (row->isVisible() && row->toolTip() == name) {
+                row->click();
+                return true;
+            }
+        return false;
+    };
+    QVERIFY(choose(pluginCardName));
+    QVERIFY(beside.geometry().height() < fitted.height());
+    QCOMPARE(beside.geometry().topLeft(), fitted.topLeft());
+    QCOMPARE(body->height(), body->contentHeight());
+    QVERIFY(choose("First"));
+    QCOMPARE(beside.geometry(), fitted);
 }
 
 // Checks that the next lookup opens on the definition after a card was chosen.

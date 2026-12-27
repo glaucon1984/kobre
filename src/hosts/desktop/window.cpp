@@ -1,15 +1,16 @@
-#include "app/reader/views/annotation_exporter.h"
-#include "app/reader/views/sleep_screen.h"
+#include "app/reader/annotations/annotation_exporter.h"
+#include "app/reader/sleep/sleep_screen.h"
 #include "window.h"
 #include "device_frame.h"
 #include "refresh_simulation.h"
 #include "app/library/library_view.h"
 #include "services.h"
-#include "hosts/standalone/library_sleep_frame.h"
-#include "hosts/standalone/canvas.h"
-#include "hosts/standalone/library_progress.h"
-#include "hosts/standalone/start_screen.h"
+#include "hosts/shared/library_sleep_frame.h"
+#include "hosts/shared/canvas.h"
+#include "hosts/shared/library_progress.h"
+#include "hosts/shared/start_screen.h"
 #include "platform/api/safe_area.h"
+#include "publication/book_provider.h"
 #include "support/reading_density.h"
 #include "ui/style/scale.h"
 #include "ui/style/metrics.h"
@@ -443,8 +444,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         renderingDpi = resolutionPicker->currentData().toInt();
         sizeCanvas();
     });
-    start = new standalone::StartScreen(readerHostServices().display.presentation, store,
-                                        [this] { return textSize / 100.0; });
+    start = new shell::StartScreen(readerHostServices().display.presentation, store,
+                                   [this] { return textSize / 100.0; });
     start->setKeyboardFactory(readerHostServices().integrations.keyboard);
     start->setUpdates(readerHostServices().integrations.checkForUpdate);
     connect(textSizePicker, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
@@ -459,41 +460,55 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         }
         controller.reload(pixels());
     });
-    // The old page covers the reader while it closes for the reload.
-    connect(&controller, &standalone::ReaderController::reloadStarted, this, [this] {
+    // Cover a reload or a recent-book switch while the previous reader drains.
+    const auto holdReader = [this] {
         reloadFrame->setPixmap(stack->grab());
         reloadFrame->setGeometry(stack->geometry());
         reloadFrame->show();
         reloadFrame->raise();
         setPreviewControlsEnabled(false);
+    };
+    connect(&controller, &ReaderLifecycleController::reloadStarted, this, holdReader);
+    connect(&controller, &ReaderLifecycleController::retiring, this, [this, holdReader] {
+        if (controller.switchingBooks() && stack->currentWidget() == canvas)
+            holdReader();
+        else
+            refreshSimulation->clear();
     });
-    connect(&controller, &standalone::ReaderController::reloadInterrupted, this, [this] {
+    connect(start, &shell::StartScreen::openingPresented, this, [this] {
+        reloadFrame->hide();
+        reloadFrame->clear();
+    });
+    connect(&controller, &ReaderLifecycleController::reloadInterrupted, this, [this] {
         reloadFrame->hide();
         reloadFrame->clear();
         setPreviewControlsEnabled(true);
     });
     applyLibraryTheme();
-    connect(start, &standalone::StartScreen::bookRequested, this,
-            [this](const QString &path) { openBook(path); });
-    connect(start, &standalone::StartScreen::passageRequested, this,
-            [this](const QString &key, const QString &position) { openBook(key, position); });
-    connect(start, &standalone::StartScreen::libraryOpenRequested, this, &Window::chooseBook);
-    connect(start, &standalone::StartScreen::markUnreadRequested, this, [this](const QString &key) {
+    using Origin = shell::StartScreen::Origin;
+    connect(start, &shell::StartScreen::bookRequested, this,
+            [this](const QString &path) { openSelection(Origin::Library, path); });
+    connect(start, &shell::StartScreen::passageRequested, this,
+            [this](const QString &path, const QString &position, const QString &fingerprint) {
+                openSelection(Origin::Library, path, position, fingerprint);
+            });
+    connect(start, &shell::StartScreen::libraryOpenRequested, this, &Window::chooseBook);
+    connect(start, &shell::StartScreen::markUnreadRequested, this, [this](const QString &key) {
         if (controller.resetBook(key))
             store.setMark(key, library::Book::Mark::Unread);
         else
             start->showLibraryError(
                     tr("The book's reading settings and position could not be reset."));
     });
-    connect(start, &standalone::StartScreen::addFolderRequested, this, &Window::chooseFolder);
-    connect(start, &standalone::StartScreen::removeFolderRequested, this,
+    connect(start, &shell::StartScreen::addFolderRequested, this, &Window::chooseFolder);
+    connect(start, &shell::StartScreen::removeFolderRequested, this,
             [this](const QString &key) { store.removeFolder(key); });
     // The desktop never deletes a book file; it only leaves the library.
-    connect(start, &standalone::StartScreen::removeBookRequested, this,
+    connect(start, &shell::StartScreen::removeBookRequested, this,
             [this](const QString &key) { store.removeBook(key); });
     if (store.index().settings.checkAtStart)
         QTimer::singleShot(0, this, [this] { store.scan(); });
-    canvas = new standalone::WidgetCanvas(stack);
+    canvas = new shell::WidgetCanvas(stack);
     canvas->setMouseTracking(true);
     canvas->viewport()->setMouseTracking(true);
     refreshSimulation = std::make_unique<RefreshSimulation>(
@@ -505,9 +520,9 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             [this] { refreshSimulation->changeProfile(stack, [this] { applyLibraryTheme(); }); });
     stack->addWidget(start);
     stack->addWidget(canvas);
-    connect(start, &standalone::StartScreen::exitRequested, this, &QWidget::close);
+    start->bindOpening(controller);
     auto *file = menuBar()->addMenu(tr("File"));
-    auto *open = file->addAction(tr("Open EPUB…"), this, &Window::chooseBook);
+    auto *open = file->addAction(tr("Open Book…"), this, &Window::chooseBook);
     open->setShortcut(QKeySequence::Open);
     auto *folder = file->addAction(tr("Add Library Folder…"), this, &Window::chooseFolder);
     folder->setObjectName("desktopAddFolder");
@@ -647,16 +662,16 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         update();
     });
     qApp->installEventFilter(this);
-    connect(&controller, &standalone::ReaderController::openingProgress, start,
-            &standalone::StartScreen::setProgress);
-    connect(&controller, &standalone::ReaderController::reopeningBook, start,
-            &standalone::StartScreen::setReopening);
-    connect(&controller, &standalone::ReaderController::openingCover, start,
-            &standalone::StartScreen::setCover);
-    connect(&controller, &standalone::ReaderController::opened, this, [this] {
-        if (!openedKey.isEmpty())
+    connect(&controller, &ReaderLifecycleController::opened, this, [this] {
+        // A direct switch skips closed(). The previous book has now drained.
+        if (openedKey != controller.path() || !start->libraryShown())
+            shell::recordLibraryProgress(controller, store, openedKey);
+        if (store.index().books.contains(controller.path())) {
+            openedKey = controller.path();
             store.setOpened(openedKey);
+        }
         refreshSimulation->readerOpened();
+        controller.enableRecentBooks(store);
         auto *reader = controller.window();
         canvas->setContent(reader, renderingDpi != 0, renderingDpi ? renderingDpi / 300.0 : 1.0);
         stack->setCurrentWidget(canvas);
@@ -667,11 +682,10 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         reader->show();
         refreshSimulation->capture();
         setUpdatesEnabled(true);
-        reader->checkpoint();
         emit bookOpened();
         setPreviewControlsEnabled(true);
     });
-    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &ReaderLifecycleController::failed, this, [this](const QString &error) {
         failed = true;
         reloadFrame->hide();
         reloadFrame->clear();
@@ -679,11 +693,17 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
         stack->setCurrentWidget(start);
         emit bookFailed(error);
     });
-    connect(&controller, &standalone::ReaderController::retiring, this,
-            &Window::updateDeviceControls);
-    connect(&controller, &standalone::ReaderController::closed, this, [this] {
-        standalone::recordLibraryProgress(controller, store, openedKey);
+    connect(&controller, &ReaderLifecycleController::retiring, this, &Window::updateDeviceControls);
+    connect(&controller, &ReaderLifecycleController::closed, this, [this] {
+        shell::recordLibraryProgress(controller, store, openedKey);
         applyLibraryTheme();
+        const auto recent = controller.takeRecentBook(store);
+        if (!closing && powerState == PowerState::Awake && !recent.isEmpty()) {
+            openSelection(reloadFrame->isVisible() ? Origin::HeldFrame : Origin::Direct, recent);
+            return;
+        }
+        reloadFrame->hide();
+        reloadFrame->clear();
         if (!failed)
             start->showLibrary();
         stack->setCurrentWidget(start);
@@ -697,7 +717,7 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
     });
     connect(qApp, &QGuiApplication::applicationStateChanged, this,
             [this](Qt::ApplicationState state) {
-                if (state != Qt::ApplicationActive && controller.window())
+                if (state != Qt::ApplicationActive && controller.reading())
                     controller.window()->checkpoint();
             });
 }
@@ -814,7 +834,7 @@ void Window::applyLibraryTheme()
 {
     // The Library follows the reader's rule: a color scheme needs a host that
     // offers them, such as Android, and a color display.
-    start->applyLibraryTheme(controller.preferences(), controller.fontSources(),
+    start->applyLibraryTheme(controller.preferences(), controller.fontInputs(),
                              hostColorSchemes
                                      && refreshPreviewPicker->currentData().toInt() != Carta1300);
     if (!closing && controller.idle())
@@ -853,8 +873,8 @@ BatteryStatus Window::previewBattery() const
 
 QImage Window::libraryPowerFrame(bool poweredOff) const
 {
-    return standalone::librarySleepFrame(controller, store, pixels(), previewBattery(),
-                                         previewClock(), poweredOff);
+    return shell::librarySleepFrame(controller, store, pixels(), previewBattery(), previewClock(),
+                                    poweredOff);
 }
 
 void Window::sleepOrWake()
@@ -870,6 +890,8 @@ void Window::sleepOrWake()
             reader->sleepReader();
             reader->sleepViewReady();
         } else {
+            if (start->libraryShown())
+                start->library()->prepareForSleep();
             showPowerFrame(libraryPowerFrame(false), tr("Asleep"));
         }
     } else if (lockOnWake->isChecked() && powerState == PowerState::Asleep) {
@@ -904,10 +926,15 @@ void Window::togglePower()
                                              previewBattery().percent,
                                              reader::SleepStatus::PoweredOff);
         } else {
+            if (start->libraryShown())
+                start->library()->prepareForSleep();
             image = libraryPowerFrame(true);
         }
         showPowerFrame(image, tr("Powered off"));
-        controller.close();
+        if (controller.reading())
+            controller.closeForShutdown();
+        else
+            controller.close();
     } else {
         powerState = PowerState::Awake;
         offScreen->hide();
@@ -1056,8 +1083,11 @@ void Window::chooseBook()
 {
     if (powerState != PowerState::Awake)
         return;
-    const auto path =
-            QFileDialog::getOpenFileName(this, tr("Open EPUB"), {}, tr("EPUB books (*.epub)"));
+    QStringList patterns;
+    for (const auto &suffix : BookProviders::builtIn().extensions())
+        patterns.append("*." + suffix);
+    const auto path = QFileDialog::getOpenFileName(this, tr("Open Book"), {},
+                                                   tr("Books (%1)").arg(patterns.join(' ')));
     if (!path.isEmpty())
         openBook(path);
 }
@@ -1080,18 +1110,25 @@ QWidget *Window::libraryWidget()
     return start->library();
 }
 
-void Window::openBook(const QString &path, const QString &position)
+void Window::openBook(const QString &path, const QString &position, const QString &fingerprint)
+{
+    start->finishSettingsForOpen([this, path, position, fingerprint](bool ok) {
+        if (ok)
+            openSelection(shell::StartScreen::Origin::Direct, path, position, fingerprint);
+    });
+}
+
+void Window::openSelection(shell::StartScreen::Origin origin, const QString &path,
+                           const QString &position, const QString &fingerprint)
 {
     const auto absolute = QFileInfo(path).absoluteFilePath();
     if (closing || powerState != PowerState::Awake
-        || (controller.window() && controller.path() == absolute))
+        || (controller.reading() && controller.path() == absolute))
         return;
-    standalone::recordLibraryProgress(controller, store, openedKey);
     const bool restart = store.index().books.value(absolute).status() == library::Status::Finished;
     // Every entry point, including Finder and drag-and-drop, joins the library.
-    if (store.index().books.contains(absolute) || store.addBook(absolute)) {
-        openedKey = absolute;
-    }
+    if (!store.index().books.contains(absolute))
+        store.addBook(absolute);
     failed = false;
     sizeCanvas();
     setPreviewControlsEnabled(false);
@@ -1100,9 +1137,24 @@ void Window::openBook(const QString &path, const QString &position)
     // A direct switch skips the return to the Library that refreshes its settings.
     if (!controller.idle())
         start->library()->setReaderPreferences(controller.preferences());
-    start->showOpening(absolute);
-    stack->setCurrentWidget(start);
-    controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail());
+    start->showOpening(absolute, origin);
+    if (origin == shell::StartScreen::Origin::Direct) {
+        reloadFrame->hide();
+        reloadFrame->clear();
+    }
+    auto *reader = controller.window();
+    if (!reader || !reader->switchSavePrompt) {
+        stack->setCurrentWidget(start);
+        if (reader)
+            reader->switchSavePrompt = [this](bool visible) {
+                if (visible)
+                    stack->setCurrentWidget(canvas);
+                else
+                    stack->setCurrentWidget(start);
+            };
+    }
+    controller.open(absolute, pixels(), {}, restart, position, start->openingThumbnail(),
+                    fingerprint);
 }
 
 void Window::turnPage(int direction, bool hardware)
@@ -1239,8 +1291,8 @@ bool Window::eventFilter(QObject *object, QEvent *event)
     if (reader && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
         auto *widget = qobject_cast<QWidget *>(object);
         if (widget && (widget == reader || reader->isAncestorOf(widget)))
-            standalone::deferChildUpdateRepair(this, repairPending,
-                                               [this] { return controller.window(); });
+            shell::deferChildUpdateRepair(this, repairPending,
+                                          [this] { return controller.window(); });
     }
     return QMainWindow::eventFilter(object, event);
 }
@@ -1261,18 +1313,22 @@ void Window::closeEvent(QCloseEvent *event)
     controller.close();
 }
 
+static bool supportedDrop(const QList<QUrl> &urls)
+{
+    return urls.size() == 1 && urls.first().isLocalFile()
+            && BookProviders::builtIn().resolve({ urls.first().toLocalFile() });
+}
+
 void Window::dragEnterEvent(QDragEnterEvent *event)
 {
-    const auto urls = event->mimeData()->urls();
-    if (urls.size() == 1 && urls.first().isLocalFile()
-        && QFileInfo(urls.first().toLocalFile()).suffix().compare("epub", Qt::CaseInsensitive) == 0)
+    if (supportedDrop(event->mimeData()->urls()))
         event->acceptProposedAction();
 }
 
 void Window::dropEvent(QDropEvent *event)
 {
     const auto urls = event->mimeData()->urls();
-    if (urls.size() == 1 && urls.first().isLocalFile()) {
+    if (supportedDrop(urls)) {
         openBook(urls.first().toLocalFile());
         event->acceptProposedAction();
     }
