@@ -45,6 +45,7 @@ The reader checks the selected book again before closing. If it is unavailable o
   - A missing date forces a fresh copy.
 
 - On the Mac, File → Add Library Folder also adds a folder. The Folders screen pages long folder lists and the controls below them. Its arrows and hardware page buttons wrap between pages.
+- On Kobo, the page buttons and a Bluetooth remote turn the Library's pages, its sheets and its Settings while no book is open. The Library session reads the keys from the application, as the reader does for a book, because Nickel delivers them to whichever of its widgets has the focus (`hosts/kobo/common/library_session.cpp`). Left and Right stay with a text field that has the focus.
 
 - Choose **More > Settings** to change reader preferences without opening a book. Close Settings to save your changes and return to the Library. Sync account changes take effect immediately. Sleep and power-off previews use a sample cover and reading progress. On Kobo, Page and Overlay use the cover instead of capturing Library Settings while it is open. Open a book to sync its progress, reset its text settings, hide it during sleep or move a sleep status for that book only.
 
