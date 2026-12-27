@@ -1,6 +1,7 @@
 #include "fonts.h"
 #include "look.h"
 #include "private_text.h"
+#include "support/strings.h"
 #include "assets/assets.h"
 #include "assets/bundled_fonts.h"
 #include <QCoreApplication>
@@ -265,7 +266,8 @@ OpeningFonts readOpeningFonts(const AssetBundle &assets, const std::function<boo
     auto faces = readFaces(assets, false, current);
     if (!faces || (current && !current()))
         return {};
-    warmTextShaping(faces->sources.value("InstrumentSerif-Regular.ttf"), QStringLiteral("Kobalt"));
+    warmTextShaping(faces->sources.value("InstrumentSerif-Regular.ttf"),
+                    strings::get("app.wordmark"));
     return current && !current() ? OpeningFonts() : faces;
 }
 

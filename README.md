@@ -1,3 +1,12 @@
+> [!NOTE]
+> **Kobre is a fork of [Kobalt by Nico Verbruggen](https://github.com/nicoverbruggen/kobalt).** This branch is Kobalt for Kobo devices with Lua plugins added, among them X-Ray. Everything else is Nico Verbruggen's work and is documented below as he wrote it: where the text says Kobalt, the packages of this fork show Kobre.
+>
+> **Renamed in December 2026.** Until then this fork was published as Kobalt, at `glaucon1984/kobalt`. Nico Verbruggen reserves the name Kobalt for the original project and asks forks to take another, so the app and this repository are called Kobre from the releases `kobo-v1.0-RC.1-plugins.1` and `pocketbook-v0.15.0` on. Earlier releases keep the old name in their titles and notes. Links to the old address are redirected here. A reader installed from this fork under the old name is offered Kobre as an ordinary update from inside the reader (on Kobo devices with the update channel set to Nightly), and nothing moves on the device: its folders, settings and reading data keep their places and their names.
+>
+> The name is the Spanish *cobre*, copper: the element beside nickel and cobalt, spelled with a K for Kobo.
+>
+> Kobre is an independent project. It is not affiliated with, or endorsed by, Rakuten Kobo.
+
 <p align="center">
   <img src="assets/kobalt.svg" alt="Kobalt" width="320" height="208">
 </p>

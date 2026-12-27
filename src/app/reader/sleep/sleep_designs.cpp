@@ -1054,7 +1054,7 @@ void paintLetter(QPainter &painter, const Frame &frame, const Content &content, 
          QRectF(left, signatureTop - lineHeight(font), width, lineHeight(font)),
          strings::get("sleep.letter_closing"));
     text(painter, signature, colors.ink, QRectF(left, signatureTop, width, lineHeight(signature)),
-         QStringLiteral("Kobalt"), Qt::AlignLeft | Qt::AlignTop);
+         strings::get("app.name"), Qt::AlignLeft | Qt::AlignTop);
 }
 
 QVector<QRect> letterAreas(const Frame &frame, QSize size)

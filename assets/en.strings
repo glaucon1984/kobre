@@ -306,6 +306,7 @@
 /* app */
 "app.name" = "Kobalt";
 "app.wordmark" = "Kobalt";
+"about.fork_notice" = "A fork of Kobalt by Nico Verbruggen";
 
 /* kindle */
 "kindle.starting_kobalt" = "STARTING, PLEASE WAIT";

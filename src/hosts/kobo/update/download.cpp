@@ -31,8 +31,8 @@ Download::Download(int major, std::function<bool()> permit)
       qtMajor(major),
       // This fork's own releases: the Kobo packages with Lua plugins. They are tagged
       // kobo-<version>, beside the PocketBook releases of the same repository.
-      releases(QStringLiteral("https://api.github.com/repos/glaucon1984/kobalt/releases")),
-      assets(QStringLiteral("https://github.com/glaucon1984/kobalt/releases/download/")),
+      releases(QStringLiteral("https://api.github.com/repos/glaucon1984/kobre/releases")),
+      assets(QStringLiteral("https://github.com/glaucon1984/kobre/releases/download/")),
       channelApi(QStringLiteral(KOBALT_UPDATE_API_URL)),
       tagPrefix(QStringLiteral("kobo-"))
 {
