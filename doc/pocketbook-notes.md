@@ -2381,3 +2381,102 @@ Not tried on the device when this was written. To look at first: the flash after
 menu, Settings or a KOSync dialog, the page-turn sweep, the lock image after a page turn and
 at standby, the power-off image, a book opened after PBReader moved its position, a dictionary
 download with the device left alone, and the page keys.
+
+## Upstream v1.0-RC.1 (2026-12-27): the first release candidate
+
+Upstream `v1.0-RC.1` (`8fe1ec9f`, 869 commits past `v1.0-beta.12`, upstream build 2497) merged
+into the port. It was done in two steps on the same day: `develop` at `44e5ff85` first, when
+no release existed yet, and the tag itself that evening, 68 commits further. Only the result
+on the tag is kept (`worktrees/pocketbook-rc-1`); the build of `44e5ff85` was never installed.
+
+What it brings to the reader, among much else: a search in Settings, Recent books in the
+reading menu on hosts that provide them, lines below the text and finer text sizes and line
+spacing in Nitpicks, automatic, manual and smart KOSync modes, CrossPoint Sync for highlights,
+notes and bookmarks, wider footnote detection, every entry of a repeated dictionary headword,
+Markdown files, and many layout, search and pagination fixes in Blaze. Every book is laid out
+again once.
+
+The last 68 commits, from `44e5ff85` to the tag, are mostly finish: dictionary cards beside
+the word take the height of a short definition, the Library wraps long titles, marks finished
+books and names the book in its removal question, Tap zones fit in landscape, the two
+underlines of the highlight style picker are easier to tell apart, Blaze decodes, hyphenates
+and guards more books, search and highlights resolve XHTML entities, and a profile survives a
+failed database migration or journal-mode switch. They also bring upstream's own updater for
+its Kindle and PocketBook targets (`src/hosts/shared/updates/`), which this port does not
+use: it keeps its own in `platforms/pocketbook/update/`.
+
+How the merge was made: the Kobo branch was merged first (twenty conflicts for `44e5ff85`,
+all around the plugin system, and six more for the tag). Its result was then merged into this
+branch with the Kobo branch's previous result as the common base
+(`git merge-tree --merge-base`), so that only the port's own hunks in shared files could
+conflict: twenty-three files for `44e5ff85`, where a plain merge of upstream had thirty-six,
+and two for the tag (the README and one string), where a plain merge had eight.
+
+One change for the plugins came with the tag: a card beside the word is now fitted to its
+text when it is placed, so showing a plugin's card, or going back to the definition, places
+the card again (`DictionaryPanel::placeNewText()`) instead of only laying out the text.
+`desktop.pluginDefinitionEntryKeepsDefinition` checks both directions.
+
+What changed around the port:
+
+- **The reader controller moved and was renamed.** `src/hosts/standalone/reader.cpp` is
+  `src/hosts/shared/reader_lifecycle_controller.cpp` and the class is
+  `kobalt::ReaderLifecycleController`. The port's guarded hooks (the firmware library's row
+  as host progress, opening at PBReader's position, the library bridge) moved with it; the
+  position is now read in `openInspected()`. `openingProgress` carries the opening stage.
+- **Headers moved.** The opening view is `app/reader/window/opening.h`, the annotation
+  exporter `app/reader/annotations/`, the sleep screen `app/reader/sleep/`, and
+  `ui/dialogs/modals.h` is one header per dialog. `closeNowDetail()` and the port's text for
+  it are in `app/reader/window/save_error_view.cpp`.
+- **A display hook.** `platform::prepareImagePaint()` lets a display mark an image paint.
+  inkview takes no such hint, so `host/display.cpp` has an empty one.
+- **KOSync.** The coordinator tracks the final upload as a phase (`finalPhase_`). The final
+  upload that connects first sets the phase to the exchange before it prepares the network,
+  and keeps its own longer limit (`finishLimit_`). The settings sheet opens on the sync mode;
+  the "turns on Wi-Fi" texts of the sleep and close rows were carried to the new sheet and
+  page.
+- **Highlights.** Upstream rewrote the excerpt cache of the highlight session. The port's
+  hunk that kept a just-saved highlight in the old cache was dropped with that code; the
+  `highlights-read` diagnostic stays.
+- **Reading page.** The page-turn timings were carried into upstream's new paint path
+  (the Zen menu and illustrations).
+- **Settings.** The `QStringList{...}` fix for Qt 5.15 moved with the code to
+  `settings/dialogs/styling_sheet.cpp`. The folder texts of the sleep overlay and wallpaper
+  help are passed at the two calls of the shared `showSleepHelp()`.
+- **Build.** The dependency set gained md4c (Markdown), so it was rebuilt
+  (`61aa08f615ecd193`); only new headers appeared, so Qt was kept. Upstream now asks every
+  local tree for an ignored `.env`, and device builds include a table of the bundled fonts
+  that a native tool writes. `tools/remote-build-kobalt.sh` writes the `.env` and builds the
+  table in upstream's pinned Linux SDK image before the cross build
+  ([building](building.md#pocketbook-this-forks-port)). About shows the upstream tag,
+  `v1.0-RC.1`; a build between releases is named `v1.0-develop.<upstream build number>`.
+
+Upstream's new optional host services are not used by the port yet: the battery report and
+history, the radio status in the reading menu, Recent books, the Library switch, publishing
+progress with an acknowledgement, and system grayscale. Upstream's own PocketBook host shows
+how each is fed from inkview.
+
+One thing the tests found: upstream's Sync page gained a second way into the schedule (a tap
+on the schedule row opens it directly), and that call did not pass the port's
+`finalConnects`, so the sleep and close rows lost their "turning on Wi-Fi" texts there. The
+call passes it now, and `component.kosync-ui` opens the schedule that way.
+
+Checks, on the tag: the dependency set was rebuilt again (`444c37e384ca414a`, headers
+unchanged, so Qt was kept), the package builds (`PACKAGE OK`) and
+`kobalt-pocketbook-update-tests --package` accepts the ZIP as 0.14.8. Native tests in
+`kobuild:linux`, full suite: 957 of 961. Failing: `build.sourceChecks` (the three
+`AllowBlocking` reasons of the host, as before), `model.profile-storage` and
+`model.diagnostics` (the 30 s limit on the build VM), and `lifecycle.kindle.updateFromSettings`
+(its sleep case, in upstream's Kindle host), which fails the same way on unmodified
+`v1.0-RC.1` there. The Kobo branch's suite: 954 of 959, with the same storage and Kindle
+failures and `desktop.globalLayout` in two of its three modes; that test failed in all three
+on unmodified `44e5ff85` and passed in all three in this branch's run, so it is the VM's
+timing. `platform.pocketbook-update` and `platform.pocketbook-launcher` pass.
+
+Not tried on the device when this was written, and not committed: the merge is staged in
+`worktrees/pocketbook-rc-1` on top of the beta 12 merge. To look at first, besides
+the list of the beta 12 section above: a KOSync sync in each of the three modes and the final
+upload at standby with Wi-Fi off, the schedule's texts, a highlight added and listed in the
+same sitting, Settings search, the lock image after the Zen menu was open, and an X-Ray card
+chosen from a card beside the word (its height, and the definition's when going back).
+

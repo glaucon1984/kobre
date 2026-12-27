@@ -1,7 +1,8 @@
 #include "update_service.h"
 #include "host.h"
 #include "support/strings.h"
-#include "ui/dialogs/modals.h"
+#include "ui/dialogs/choice_modal.h"
+#include "ui/dialogs/notice_modal.h"
 #include <QLabel>
 #include <QPushButton>
 #include <QThread>

@@ -1,7 +1,7 @@
 #include "services.h"
 #include "host.h"
 #include "sleep_screen_files.h"
-#include "app/reader/views/annotation_exporter.h"
+#include "app/reader/annotations/annotation_exporter.h"
 #include "dictionaries/stardict.h"
 #include "ui/controls/keyboard.h"
 #include "ui/style/fonts.h"

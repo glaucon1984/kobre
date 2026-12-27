@@ -3,7 +3,7 @@
 #include "services.h"
 #include "orientation_sensor.h"
 #include "platform/posix/diagnostics.h"
-#include "app/reader/views/opening.h"
+#include "app/reader/window/opening.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
 #include "app/reader/views/reading_page.h"
@@ -125,22 +125,23 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
     connect(opening->window(), &QDialog::rejected, this, &QWidget::close);
     addWidget(openingPage);
 
-    connect(&controller, &standalone::ReaderController::openingProgress, this, [this](int percent) {
+    connect(&controller, &ReaderLifecycleController::openingProgress, this,
+            [this](int percent, OpeningStage) {
         if (currentWidget() == openingPage)
             opening->setProgress(percent);
         else if (currentWidget() == bootPage)
             bootPage->setProgress(percent);
     });
-    connect(&controller, &standalone::ReaderController::reopeningBook, this, [this] {
+    connect(&controller, &ReaderLifecycleController::reopeningBook, this, [this] {
         if (currentWidget() == openingPage)
             opening->setReopening();
     });
-    connect(&controller, &standalone::ReaderController::openingCover, this, [this](QImage cover) {
+    connect(&controller, &ReaderLifecycleController::openingCover, this, [this](QImage cover) {
         bookCover = cover;
         if (currentWidget() == openingPage)
             opening->setCover(std::move(cover));
     });
-    connect(&controller, &standalone::ReaderController::opened, this, [this] {
+    connect(&controller, &ReaderLifecycleController::opened, this, [this] {
         openingBusy = false;
         updateKeepAwake();
         auto *reader = controller.window();
@@ -171,7 +172,7 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
         holdAwakeForRefresh();
         QTimer::singleShot(3000, this, &Host::primeSleepScreen);
     });
-    connect(&controller, &standalone::ReaderController::failed, this, [this](const QString &error) {
+    connect(&controller, &ReaderLifecycleController::failed, this, [this](const QString &error) {
         openingBusy = false;
         updateKeepAwake();
         qWarning("kobalt-pb: opening failed: %s", qPrintable(error));
@@ -179,14 +180,14 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
     });
     // The reader is going away: nothing of this host must be painted any more (the opening page
     // would flash, rotated back to the start orientation by Kobalt's orientation restore).
-    connect(&controller, &standalone::ReaderController::retiring, this, [this] {
+    connect(&controller, &ReaderLifecycleController::retiring, this, [this] {
         downloadBusy = openingBusy = false;
         updateKeepAwake();
         quitting = true;
         setUpdatesEnabled(false);
         markCurrentBook({});
     });
-    connect(&controller, &standalone::ReaderController::closed, this, [this] {
+    connect(&controller, &ReaderLifecycleController::closed, this, [this] {
         qInfo("kobalt-pb: book closed");
         quitting = true;
         setUpdatesEnabled(false);

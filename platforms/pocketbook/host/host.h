@@ -1,5 +1,5 @@
 #pragma once
-#include "hosts/standalone/reader.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "model/sleep_settings.h"
 #include "firmware_power.h"
 #include <QStackedWidget>
@@ -175,7 +175,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
-    standalone::ReaderController controller;
+    ReaderLifecycleController controller;
     std::unique_ptr<ReaderOpeningView> opening;
     QWidget *openingPage;
     QLabel *message;

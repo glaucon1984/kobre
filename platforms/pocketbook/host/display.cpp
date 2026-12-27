@@ -40,6 +40,8 @@ void requestRefresh(QWidget *widget, RefreshIntent intent) {
         widget->update();
     }
 }
+// inkview takes no hint for an image: pbink picks the update for the whole frame.
+void prepareImagePaint(QWidget *, QPainter &, ImageSurface) {}
 void setReaderRefreshWindow(QWidget *) {}
 QWidget *readerRefreshWindow() { return nullptr; }
 }

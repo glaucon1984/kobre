@@ -10,10 +10,10 @@ if(KOBALT_TARGET STREQUAL "desktop")
     set(implementations ${kobalt_platform_desktop})
 elseif(KOBALT_POCKETBOOK_PORT)
     # This fork's PocketBook port (platforms/pocketbook) keeps the loopback check of Kobo's
-    # firmware, as before the hosts moved, with the standalone image decoder.
-    set(implementations src/hosts/kobo/common/loopback.cpp src/hosts/standalone/native_image.cpp)
+    # firmware, as before the hosts moved, with the shared image decoder.
+    set(implementations src/hosts/kobo/common/loopback.cpp src/hosts/shared/native_image.cpp)
 elseif(KOBALT_TARGET MATCHES "^(kindle|pocketbook|android)$")
-    set(implementations ${kobalt_platform_standalone})
+    set(implementations ${kobalt_platform_device})
 else()
     set(implementations ${kobalt_platform_kobo})
 endif()

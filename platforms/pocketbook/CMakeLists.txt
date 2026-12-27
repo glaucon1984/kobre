@@ -1,5 +1,5 @@
 # Kobalt for PocketBook: Kobalt's shared modules (src/, as cmake/dependencies.cmake builds them
-# for every product), the ReaderController from the standalone host, the pbink inkview platform
+# for every product), the shared ReaderLifecycleController, the pbink inkview platform
 # plugin (pbink/) and a small host (host/), linked into one static-Qt executable.
 # Third-party libraries come from the shared dependency cache (Kobalt's own dependencies/
 # recipes, built by tools/rebuild-deps.sh with the same toolchain) and are linked through the
@@ -89,7 +89,7 @@ foreach(module IN LISTS kobalt_compiled_modules kobalt_model)
     target_compile_definitions(${module} PRIVATE ${port_definitions})
 endforeach()
 
-# Shared sources outside the modules, as cmake/standalone.cmake collects them.
+# Shared sources outside the modules, as cmake/reader_device.cmake collects them.
 file(GLOB_RECURSE shared CONFIGURE_DEPENDS "${source}/*.cpp" "${source}/*.h")
 list(FILTER shared EXCLUDE REGEX "/src/hosts/")
 list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
@@ -97,7 +97,8 @@ set(plugin "${CMAKE_CURRENT_SOURCE_DIR}/pbink")
 set(host "${CMAKE_CURRENT_SOURCE_DIR}/host")
 set(update "${CMAKE_CURRENT_SOURCE_DIR}/update")
 add_executable(kobalt-pb ${kobalt_widget_objects} ${shared}
-    "${source}/hosts/standalone/reader.cpp" "${source}/hosts/standalone/reader.h"
+    "${source}/hosts/shared/reader_lifecycle_controller.cpp"
+    "${source}/hosts/shared/reader_lifecycle_controller.h"
     "${host}/main.cpp" "${host}/host.cpp" "${host}/host.h" "${host}/services.cpp" "${host}/services.h"
     "${host}/display.cpp" "${host}/boot_page.cpp" "${host}/boot_page.h"
     "${host}/orientation_sensor.cpp" "${host}/orientation_sensor.h"
