@@ -385,6 +385,15 @@ Blaze uses the bundled libjpeg-turbo headers before the PocketBook SDK headers. 
 
 See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
 
+## This fork's name
+
+Upstream reserves the name Kobalt for the original project ([Publishing a fork](../README.md#publishing-a-fork)), so the packages of this fork show another name, Kobre. The name is set in one place, `cmake/app-name.cmake`.
+
+- Only what a reader sees changes. The interface strings are generated with the fork's name in place of "Kobalt" (`cmake/strings.cmake`), and code that needs the name reads the `app.name` string. `assets/en.strings` keeps upstream's text, so its changes merge without conflicts.
+- A few strings keep the original name, listed in `cmake/app-name.cmake`: the notice on About that upstream asks of a fork (`about.fork_notice`), the credits heading of the original project, and the names of two built-in presets that a profile may already hold.
+- Nothing internal is renamed: the library, the folders on the device (`.adds/kobalt`, `applications/kobalt`), the package and asset names the updaters look for, build variables, widget names and the KOSync device name, which the sync compares with what it uploaded before.
+- The desktop build and the test suites keep upstream's name, because their expectations spell it out. `build.strings` checks the substitution itself.
+
 ## Code formatting
 
 First-party C and C++ code uses the Qt project style in `.clang-format`. Format changed files with clang-format 21 before you commit, for example `xcrun clang-format -i FILE` on the Mac. A newer major version can format untouched lines differently. The style keeps string literals and comment text as written. `.clang-format-ignore` excludes `dependencies/`, the vendored NickelHook files and the hand-kept icon geometry. `.git-blame-ignore-revs` lists whole-tree formatting commits. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once, and `git blame` skips them.

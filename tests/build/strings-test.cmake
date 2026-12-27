@@ -28,6 +28,22 @@ set(expected [=[// Generated from assets/en.strings. Do not edit.
 if(NOT actual STREQUAL expected)
     message(FATAL_ERROR "UI strings changed order, UTF-8 or escaping:\n${actual}")
 endif()
+# A fork's name replaces the original's in what the reader sees, except in the strings that
+# name the original project (cmake/app-name.cmake). The keys are never rewritten.
+file(WRITE "${scratch}/named.strings" [=["about.fork_notice" = "A fork of Kobalt";
+"a.kobalt_key" = "Kobalt's Library; Exit Kobalt";
+]=])
+set(KOBALT_APP_NAME "Kobre")
+kobalt_generate_strings("${scratch}/named.strings" "${scratch}/named.inc")
+unset(KOBALT_APP_NAME)
+file(READ "${scratch}/named.inc" actual)
+set(expected [=[// Generated from assets/en.strings. Do not edit.
+    {"a.kobalt_key", "Kobre's Library; Exit Kobre"},
+    {"about.fork_notice", "A fork of Kobalt"},
+]=])
+if(NOT actual STREQUAL expected)
+    message(FATAL_ERROR "The fork's name was not applied to the UI strings:\n${actual}")
+endif()
 foreach(invalid IN ITEMS duplicate escape syntax empty)
     if(invalid STREQUAL "duplicate")
         set(contents "\"a\" = \"one\";\n\"a\" = \"two\";\n")

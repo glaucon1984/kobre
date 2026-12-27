@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
+include("${CMAKE_CURRENT_LIST_DIR}/app-name.cmake")
 
 # Keep the source literals intact so C++ decodes escapes exactly once.
+# With KOBALT_APP_NAME set to another name than "Kobalt", the values carry that name instead,
+# except those of KOBALT_UPSTREAM_NAME_KEYS (cmake/app-name.cmake).
 function(kobalt_generate_strings input output)
     file(STRINGS "${input}" lines ENCODING UTF-8)
     set(keys)
@@ -20,6 +23,10 @@ function(kobalt_generate_strings input output)
             message(FATAL_ERROR "Duplicate UI string key at ${input}:${line_number}: ${key}")
         endif()
         list(APPEND keys "${key}")
+        if(KOBALT_APP_NAME AND NOT KOBALT_APP_NAME STREQUAL "Kobalt"
+           AND NOT key IN_LIST KOBALT_UPSTREAM_NAME_KEYS)
+            string(REPLACE "Kobalt" "${KOBALT_APP_NAME}" value "${value}")
+        endif()
         set("value_${key}" "${value}")
     endforeach()
     if(NOT keys)
@@ -56,6 +63,7 @@ endfunction()
 
 function(kobalt_add_strings input source_dir output)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${source_dir}/*.cpp" "${source_dir}/*.h")
+    kobalt_app_name(KOBALT_APP_NAME)
     # The Kobo syntax check needs the table after configure, before a native build.
     kobalt_generate_strings("${input}" "${output}" ${sources})
 
@@ -64,9 +72,11 @@ function(kobalt_add_strings input source_dir output)
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/strings.checked")
     add_custom_command(OUTPUT "${stamp}" BYPRODUCTS "${output}"
         COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}"
-            "-DSOURCE_DIR=${source_dir}" -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+            "-DSOURCE_DIR=${source_dir}" "-DKOBALT_APP_NAME=${KOBALT_APP_NAME}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
-        DEPENDS "${input}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${sources}
+        DEPENDS "${input}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/app-name.cmake" ${sources}
         COMMENT "Checking UI strings" VERBATIM)
     add_custom_target(kobalt-strings ALL DEPENDS "${stamp}")
 endfunction()

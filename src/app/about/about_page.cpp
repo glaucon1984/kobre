@@ -141,6 +141,12 @@ AboutPage::AboutPage(QWidget *parent, std::function<void()> manageUpdates,
     wordmark->setAlignment(Qt::AlignCenter);
     ui::setTreeLook(wordmark, ui::looks::brand(metrics::about::wordmarkText));
     aboutRows->addWidget(wordmark);
+    // Upstream asks a fork to say on this screen that it is one (README, "Publishing a fork").
+    auto *fork = new ui::InterfaceLabel(strings::get("about.fork_notice"), this);
+    fork->setObjectName("aboutForkNotice");
+    fork->setAlignment(Qt::AlignCenter);
+    ui::setTreeLook(fork, ui::looks::font(metrics::chrome::captionText));
+    aboutRows->addWidget(fork);
     // A short rule above and below sets the build apart from the name and the actions.
     const auto buildRule = [&](const char *name) {
         auto *rule = new QFrame(this);

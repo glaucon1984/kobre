@@ -5,6 +5,7 @@
 #include "ui/style/fonts.h"
 #include "ui/style/private_text.h"
 #include "support/percentage_text.h"
+#include "support/strings.h"
 #include <QPainter>
 #include <QPainterPath>
 #include <cmath>
@@ -12,6 +13,29 @@
 #include "brand_wordmark.h"
 
 namespace kobalt::ui {
+namespace {
+// The outlines of brand_wordmark.h spell the original project's name. A fork's name
+// (cmake/app-name.cmake) is set from the same face, at the outlines' size and baseline.
+const QPainterPath &splashWordmark()
+{
+    static const QPainterPath original = brandWordmark();
+    const auto word = strings::get("app.wordmark");
+    if (word == QLatin1String("Kobalt"))
+        return original;
+    static QPainterPath named;
+    static QString namedWith;
+    const auto font = brandFont(54);
+    // The face can arrive after the first splash: set the name again once it has.
+    const auto key = font.family() + QLatin1Char('\n') + word;
+    if (namedWith != key) {
+        named = QPainterPath();
+        named.addText(QPointF(0, 175), font, word);
+        namedWith = key;
+    }
+    return named;
+}
+} // namespace
+
 void paintBrandIcon(QPainter &painter, const QRectF &bounds, const QColor &ink)
 {
     painter.save();
@@ -29,7 +53,7 @@ void paintBrandIcon(QPainter &painter, const QRectF &bounds, const QColor &ink)
 
 void paintBrandSplash(QPainter &painter, const QPointF &center, qreal scale, const QColor &ink)
 {
-    static const QPainterPath wordmark = brandWordmark();
+    const QPainterPath &wordmark = splashWordmark();
     namespace opening = metrics::opening;
     const auto text = wordmark.boundingRect();
     // The asset outlines use a 54 px font with its baseline at y=175.
