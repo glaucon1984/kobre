@@ -2786,3 +2786,10 @@ book was opened by the timer and was on the panel three seconds later, with the 
 book's last frame standing until then. So painting is not switched off anywhere; the frame
 is simply not produced, about once in ten switches, and the cause is still open. Released as
 the pre-release `pocketbook-v0.16.0` to try it as an update from inside the reader.
+
+Released (2026-12-28): the Era Lite, on the Nightly channel with the second USB test build
+under the installed number 0.15.0, was offered `pocketbook-v0.16.0` and installed it from
+inside the reader; the Library and Recent books work there as in the test builds. The
+pre-release was then promoted as it was, without a rebuild: `pocketbook` moved to the tag's
+commit `f032c57c` and 0.16.0 is Latest. Still open: why the loading screen's frame is not
+produced at about one switch in ten, and the limits listed above.

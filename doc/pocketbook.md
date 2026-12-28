@@ -24,9 +24,9 @@ page covers installing and using it. [Building](building.md#pocketbook) covers t
   bookmarks, annotations and their export, dictionaries, search, table of contents.
 - Kobre's Library, from **Applications → Kobre**: the books on the internal storage and the
   memory card as a list, a grid or the books in progress, with search, sorting and Settings.
-  See [The Library](#the-library). Not tried on a device yet.
+  See [The Library](#the-library).
 - **Recent books** in the reading menu: the books opened last, in this reader or in the
-  built-in one, and a tap switches to one of them. Not tried on a device yet.
+  built-in one, and a tap switches to one of them.
 - The physical page-turn buttons, which also swap sides when the device is held upside down;
   holding one keeps turning pages. A short press of the power button opens Kobre's menu.
 - Automatic rotation from the gravity sensor, including starting in landscape or upside down,
