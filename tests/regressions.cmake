@@ -428,3 +428,9 @@ target_compile_definitions(kobalt-publisher-markup-tests PRIVATE
     KOBALT_TEST_HYPHENATION_CORPUS="${KOBALT_ROOT}/tests/fixtures/hyphenation/ushyphex.tex")
 target_compile_definitions(kobalt-multilingual-tests PRIVATE
     KOBALT_TEST_ZIP="${KOBALT_TEST_ZIP}" KOBALT_TEST_CORPUS="${KOBALT_ROOT}/tests/fixtures/public-domain")
+
+# This fork's Kobo releases: the update channels read the upstream part of a version that ends
+# in "-plugins.<n>" (src/hosts/kobo/update/manifest.cpp).
+kobalt_regressions(platform hosts/kobo/fork_update_versions)
+target_sources(kobalt-fork-update-versions-tests PRIVATE
+    "${KOBALT_ROOT}/src/hosts/kobo/update/manifest.cpp" "${KOBALT_ROOT}/src/hosts/kobo/update/manifest.h")

@@ -8,10 +8,24 @@
 
 namespace kobalt::update {
 namespace {
-using Version = std::array<int, 5>;
+// The last number orders this fork's builds of one upstream version.
+using Version = std::array<int, 6>;
 
-bool parseVersion(const QString &tag, Version &version)
+// This fork's Kobo releases add "-plugins.<n>" to the upstream version they are built on
+// (doc/reader/kobo-ota.md, "This fork's releases"). The channels judge the upstream version.
+QString upstreamVersion(const QString &tag, int *build = nullptr)
 {
+    static const QRegularExpression suffix(QStringLiteral("-plugins\\.([1-9][0-9]{0,8})\\z"));
+    const auto match = suffix.match(tag);
+    if (build)
+        *build = match.hasMatch() ? match.captured(1).toInt() : 0;
+    return match.hasMatch() ? tag.left(match.capturedStart()) : tag;
+}
+
+bool parseVersion(const QString &full, Version &version)
+{
+    int build = 0;
+    const auto tag = upstreamVersion(full, &build);
     static const QRegularExpression pattern(
             QStringLiteral("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\.(0|[1-9][0-9]*))?"
                            "(?:-(nightly|alpha|beta|RC)\\.(0|[1-9][0-9]*))?\\z"));
@@ -34,18 +48,20 @@ bool parseVersion(const QString &tag, Version &version)
             : stage == "beta"       ? 1
             : stage == "RC"         ? 2
                                     : 3;
+    version[5] = build;
     return true;
 }
 
 } // namespace
 
-bool acceptsTag(UpdateChannel channel, const QString &tag, bool emergency)
+bool acceptsTag(UpdateChannel channel, const QString &full, bool emergency)
 {
     if (channel == UpdateChannel::Trial || channel == UpdateChannel::Nightly)
         return !emergency;
     Version version;
-    if (!parseVersion(tag, version))
+    if (!parseVersion(full, version))
         return false;
+    const auto tag = upstreamVersion(full);
     if (channel == UpdateChannel::Stable)
         return !tag.contains('-');
     // Beta normally includes final releases and release candidates. Only a
