@@ -7,6 +7,23 @@
 >
 > Kobre is an independent project. It is not affiliated with, or endorsed by, Rakuten Kobo.
 
+# Kobre
+
+Kobre is Kobalt with two additions:
+
+- **A version for PocketBook e-readers.** [Kobre on PocketBook](https://github.com/glaucon1984/kobre/blob/pocketbook/doc/pocketbook.md) covers installing, using and updating it.
+- **Lua plugins on PocketBook and Kobo devices**, among them X-Ray: cards about a book's characters and terms that show only what you have read so far. See [Plugins](doc/plugins.md).
+
+Packages are on the [releases page](https://github.com/glaucon1984/kobre/releases): `pocketbook-v…` for PocketBook e-readers and `kobo-v…` for Kobo devices. Each release's notes say how to install it, and both versions update themselves from inside the reader afterwards.
+
+Please report problems with Kobre here, not to the original project.
+
+---
+
+## The original project's README
+
+Everything below is the README of Kobalt by Nico Verbruggen, kept as he wrote it so that his changes to it keep arriving here. It describes the original project, which is why it says Kobalt and shows Kobalt's logo. This branch, `kobo-develop`, holds the version for Kobo devices; the PocketBook version is on the `pocketbook` branch.
+
 <p align="center">
   <img src="assets/kobalt.svg" alt="Kobalt" width="320" height="208">
 </p>
