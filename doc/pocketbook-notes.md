@@ -2559,3 +2559,9 @@ Two things the first try of that build found, fixed the same evening:
   never shows. The port now defines `KOBALT_POCKETBOOK_PORT` for the code as well (it was a
   CMake variable only; `KOBALT_POCKETBOOK` is shared with upstream's own PocketBook target,
   which has a shelf), and the checklist and its summary leave that row out under it.
+
+On the devices (2026-12-27): both releases went out as pre-releases, and the Era Lite and
+the Clara BW, which ran test builds that still named the repository's old address, were
+offered them and installed them from inside the reader. Both were then promoted;
+`pocketbook-v0.15.0` is Latest. Not tried on the Era Lite on this base yet: KOSync in its
+three modes, the lock and power-off images, a dictionary download.
