@@ -12,6 +12,10 @@
 #include "firmware_power.h"
 #include "notes_mirror.h"
 #include "update_service.h"
+#include "hosts/shared/start_screen.h"
+#include "app/library/library_view.h"
+#include "library/library_store.h"
+#include "storage/record_writer.h"
 #include "support/main_thread.h"
 #include "storage/reader_storage.h"
 #include "engine/engine_activity.h"
@@ -68,6 +72,11 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
               auto services = readerServices();
               if (updates)
                   updates->attach(services);
+              // Settings > System: whether a book opened from PocketBook returns to the Library.
+              services.integrations.showKobaltLibrary = [this] { return returnToLibrary; };
+              services.integrations.setShowKobaltLibrary = [this](bool on, std::function<void(bool)> done) {
+                  setReturnToLibrary(on, std::move(done));
+              };
               return services;
           },
           &Host::rotateScreen,
@@ -83,6 +92,9 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
     setObjectName("pocketbookHost");
     preferencesPath = paths.preferences();
     profileDirectory = paths.directory;
+    returnToLibrary = storage::readPreferences(preferencesPath).object.value(returnToLibraryKey).toBool(false);
+    libraryPoll.setInterval(500);
+    connect(&libraryPoll, &QTimer::timeout, this, &Host::pollLibrary);
     // Kobalt's font setup creates a hidden window before this one, so the platform plugin does not
     // force this window to the screen size on its own: take the whole panel explicitly.
     setGeometry(QGuiApplication::primaryScreen()->geometry());
@@ -155,28 +167,46 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
                 }
             });
         }
-        addWidget(reader);
+        if (indexOf(reader) < 0)
+            addWidget(reader);
         reader->resize(size());
         setCurrentWidget(reader);
         reader->show();
         reader->setFocus();
+        // A book opened from the Library or from Recent books had the Library's loading screen.
+        if (libraryScreen)
+            libraryScreen->releaseOpening();
         platform::setReaderRefreshWindow(reader);
         reader->checkpoint();
         qInfo("kobalt-pb: book opened");
-        // From here to the end of the process: the engine's idle work keeps the device awake.
+        // From here to the book's close: the engine's idle work keeps the device awake.
         idleWorkPoll.start();
         noteLight();
         markCurrentBook(bookPath, QFileInfo(bookPath).completeBaseName());
         // Lock image for the first standby of this book (cover decode is asynchronous: give it a
         // moment, and try again later in case it took longer).
         holdAwakeForRefresh();
-        QTimer::singleShot(3000, this, &Host::primeSleepScreen);
+        const quint64 serial = bookSerial;
+        QTimer::singleShot(3000, this, [this, serial] {
+            if (serial == bookSerial)
+                primeSleepScreen();
+        });
+        // The shelf, for Recent books and for the book's own entry: after the page is on the
+        // panel, since a book opened by the firmware has not needed the shelf until now.
+        QTimer::singleShot(0, this, [this, serial] {
+            if (serial == bookSerial && !quitting)
+                attachShelf();
+        });
     });
     connect(&controller, &ReaderLifecycleController::failed, this, [this](const QString &error) {
         openingBusy = false;
         updateKeepAwake();
         qWarning("kobalt-pb: opening failed: %s", qPrintable(error));
-        showMessage(error + "\n\n" + tr("Tap or press a key to leave."));
+        // Over the Library once the close is through, when that is where it leads (bookClosed).
+        if (!closing && closeLeadsToLibrary(origin, returnToLibrary))
+            openError = error;
+        else
+            showMessage(error + "\n\n" + tr("Tap or press a key to leave."));
     });
     // The reader is going away: nothing of this host must be painted any more (the opening page
     // would flash, rotated back to the start orientation by Kobalt's orientation restore).
@@ -186,6 +216,10 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
         quitting = true;
         setUpdatesEnabled(false);
         markCurrentBook({});
+        // The Library may be the page under the reader that goes: it takes no taps until it is
+        // shown (showLibrary), the panel still has the book's last page.
+        if (libraryScreen)
+            libraryScreen->setEnabled(false);
     });
     connect(&controller, &ReaderLifecycleController::closed, this, [this] {
         qInfo("kobalt-pb: book closed");
@@ -201,10 +235,8 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
         // Standby and power-off from the library are the firmware's business: its own screens
         // from here on, whatever Kobalt showed while the book was open.
         leaveFirmwareScreens(firmwareCover(), "close");
-        if (closing)
-            close();
-        else
-            qApp->quit();
+        // PocketBook's home screen, the Library or the book chosen in Recent books.
+        bookClosed();
     });
     qApp->installEventFilter(this);
     inputSettle.setSingleShot(true);
@@ -249,6 +281,11 @@ Host::Host(storage::Paths paths, EngineFontInputs fonts, QString placeholder)
 }
 
 Host::~Host() {
+    // The Library's screen lets go of the shelf's callbacks while the shelf is there.
+    delete libraryScreen;
+    libraryScreen = nullptr;
+    shelf_.reset();
+    libraryWrites.reset();
     qApp->removeEventFilter(this);
     if (current == this)
         current = nullptr;
@@ -267,7 +304,7 @@ void Host::start() {
     if (!startPath.isEmpty())
         open(startPath);
     else
-        showMessage(startMessage);
+        showLibrary();
     showFullScreen();
 }
 
@@ -381,6 +418,12 @@ void Host::taskBackground() {
         return;
     }
     auto *reader = controller.window();
+    // No book open: the standby and the cable are the firmware's, with its own screens (they
+    // were put back when the last book closed). The shelf is saved, as a book would be.
+    if (!reader && !quitting && libraryScreen && currentWidget() == libraryScreen) {
+        libraryStandby();
+        return;
+    }
     if (!reader || quitting || asleep || currentWidget() != reader)
         return;
     asleep = true;
@@ -513,6 +556,14 @@ int Host::quietForeground() {
 }
 
 void Host::taskForeground() {
+    if (std::exchange(libraryAsleep, false)) {
+        // The scan goes on where the standby left it.
+        qInfo("kobalt-pb: wake in the Library");
+        ::sync();
+        if (libraryShown())
+            libraryPoll.start();
+        return;
+    }
     if (!asleep)
         return;
     if (powerOffWakeExpected) {
@@ -748,8 +799,10 @@ void Host::refreshSleepScreen(const char *reason) {
     sleepRefreshRetries = 0;
     QPointer<Host> self(this);
     const QString why = QString::fromLatin1(reason);
-    const bool queued = writeLockImagesAsync(image, powerOff, [self, why](bool ok) {
-        if (!self || quitting)
+    const quint64 serial = bookSerial;
+    const bool queued = writeLockImagesAsync(image, powerOff, [self, why, serial](bool ok) {
+        // A write that ends after its book was closed: the hold went with the book (resetBook).
+        if (!self || quitting || self->bookSerial != serial)
             return;
         if (ok && !self->bootLogoForBook && !self->asleep) {
             self->bootLogoForBook = true;
@@ -762,8 +815,8 @@ void Host::refreshSleepScreen(const char *reason) {
             return;
         }
         takeLockReloadPending(); // this reload covers the standby's write too
-        requestLockImageReload(why.toLatin1().constData(), [self] {
-            if (self)
+        requestLockImageReload(why.toLatin1().constData(), [self, serial] {
+            if (self && self->bookSerial == serial)
                 self->releaseAwakeForRefresh();
         });
     });
@@ -773,8 +826,8 @@ void Host::refreshSleepScreen(const char *reason) {
     // Same image as the one already on disk: still to be reloaded if the standby wrote it, but
     // only after a turn (the hand on the page button), not for the wake's own repaints.
     if (afterTurn && takeLockReloadPending()) {
-        requestLockImageReload("after the wake", [self] {
-            if (self)
+        requestLockImageReload("after the wake", [self, serial] {
+            if (self && self->bookSerial == serial)
                 self->releaseAwakeForRefresh();
         });
         return;
@@ -810,8 +863,9 @@ void Host::applyStockSleepScreen() {
     }
     holdAwakeForRefresh();
     QPointer<Host> self(this);
-    requestLockImageReload("built-in sleep screen", [self] {
-        if (self)
+    const quint64 serial = bookSerial;
+    requestLockImageReload("built-in sleep screen", [self, serial] {
+        if (self && self->bookSerial == serial)
             self->releaseAwakeForRefresh();
     });
 }
@@ -834,7 +888,7 @@ void Host::usbEvent(int type) {
 
 void Host::updateKeepAwake() {
     keepAwake(openingBusy || downloadBusy || syncBusy || bootLogoBusy || inputBusy || powerOffWakeHold ||
-              notesBusy || updateBusy || idleWorkBusy || sleepRefreshHolds > 0);
+              notesBusy || updateBusy || idleWorkBusy || scanBusy || sleepRefreshHolds > 0);
 }
 
 // Every 250 ms of awake time while a book is open (a suspended device runs no timers, so this
@@ -857,7 +911,8 @@ void Host::pollIdleWork() {
         releaseIdleWork("standby");
         return;
     }
-    if (!engineActivity().quiescent())
+    // The list of Recent books is read on a worker (the firmware's database, then the covers).
+    if (!engineActivity().quiescent() || recentWork->load() > 0)
         idleWorkSeen.start();
     if (!idleWorkSeen.isValid())
         return;
@@ -996,6 +1051,7 @@ Qt::ScreenOrientation Host::startOrientation(int inkviewOrientation) const {
 }
 
 void Host::deviceTurned(int inkviewOrientation) {
+    heldOrientation = inkviewOrientation;
     if (controller.window())
         return;
     // Like Kobalt: settle for 250 ms, transient readings while turning must not flip the screen.
@@ -1097,6 +1153,17 @@ void Host::showMessage(const QString &text) {
 
 void Host::closeEvent(QCloseEvent *event) {
     if (controller.idle()) {
+        // Leaving from the Library with its Settings open: what was changed there is saved
+        // first, as it is before a book opens.
+        if (libraryShown() && !settingsFlushed) {
+            event->ignore();
+            libraryScreen->finishSettingsForOpen([this](bool) {
+                settingsFlushed = true;
+                // Not from inside this close event, which Qt would not let close again.
+                QTimer::singleShot(0, this, [this] { close(); });
+            });
+            return;
+        }
         event->accept();
         return;
     }
@@ -1173,7 +1240,7 @@ bool Host::eventFilter(QObject *object, QEvent *event) {
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease) {
         if (event->type() == QEvent::MouseButtonPress) {
             usbAtLastInput = usbConnectedAtInput();
-            idleWorkSpent = false;
+            idleWorkSpent = scanSpent = false;
             inputSettle.stop();
             if (!inputBusy) {
                 inputBusy = true;
@@ -1202,14 +1269,38 @@ bool Host::eventFilter(QObject *object, QEvent *event) {
                 idleWorkSpent = false;
         }
         if (key->key() == Qt::Key_Home || key->key() == Qt::Key_Back) {
-            if (event->type() == QEvent::KeyPress)
-                close();
+            if (event->type() == QEvent::KeyPress) {
+                // Home always leaves for PocketBook's home screen. Back steps back: out of a
+                // sheet of the Library, out of a book that returns to the Library, and out of
+                // the reader from the Library itself or from a book that returns to PocketBook.
+                const bool back = key->key() == Qt::Key_Back && !closing;
+                if (back && libraryShown() && libraryScreen->dismissModal()) {
+                } else if (back && !controller.idle() && closeLeadsToLibrary(origin, returnToLibrary)) {
+                    if (auto *reader = controller.window())
+                        reader->close();
+                    else
+                        controller.close();
+                } else {
+                    close();
+                }
+            }
             return true;
         }
         if (key->key() == Qt::Key_PowerOff || key->key() == Qt::Key_Menu) {
             if (event->type() == QEvent::KeyPress && !key->isAutoRepeat())
                 openReaderMenu();
             return true;
+        }
+        // The Library's pages, its Settings and its sheets turn with the page buttons too. Left
+        // and Right are also the cursor keys of Kobalt's keyboard while a text field has the focus.
+        if (libraryShown() && !(qobject_cast<QLineEdit *>(QApplication::focusWidget()) &&
+                                (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right))) {
+            const int direction = readerServices().hardware.pageButtonDirection(key);
+            if (direction) {
+                if (event->type() == QEvent::KeyPress && !key->isAutoRepeat())
+                    libraryScreen->library()->pageButton(direction);
+                return true;
+            }
         }
         // The reader only handles page keys itself while it is the active modal widget (as on
         // Kobo); here it is a child of this host, so forward the physical page buttons, with the

@@ -1,5 +1,6 @@
-// Kobalt on PocketBook (spike): opens the EPUB given on the command line with Kobalt's reader,
-// drawn through inkview by the statically linked pbink platform plugin.
+// Kobalt on PocketBook: opens the EPUB given on the command line with Kobalt's reader, or shows
+// Kobalt's Library when there is none, drawn through inkview by the statically linked pbink
+// platform plugin.
 #include "host.h"
 #include "firmware_power.h"
 #include "update_service.h"
@@ -212,8 +213,8 @@ int main(int argc, char **argv) {
     // and the rest of the start, which take several seconds the PIN screen would spend dark.
     pocketbook::restoreStandbyLight("launch");
 
-    // Every book is a new process here, and hashing the whole bundle takes about 4 s on the
-    // Era Lite. The bundle records what it verified in assets/.verified.json, so a later process
+    // Every book the firmware opens is a new process here, and hashing the whole bundle takes
+    // about 4 s on the Era Lite. The bundle records what it verified in assets/.verified.json, so a later process
     // reads again only a file whose size or modification time changed.
     AssetBundle assets(base + "/assets", QStringLiteral(KOBALT_VERSION));
     QElapsedTimer assetClock;
@@ -255,12 +256,10 @@ int main(int argc, char **argv) {
                           placeholderFontFamily(assets, copies));
     host.setGeometry(app.primaryScreen()->geometry());
     host.updates = new pocketbook::UpdateService(&host, base, launcherReport, updateTrial);
+    // With a book: the firmware opened it (its library, "Open with", the last book at boot).
+    // Without one, from Applications: the reader's own Library (host/library.cpp).
     if (argc > 1)
         host.startPath = QString::fromLocal8Bit(argv[1]);
-    else
-        host.startMessage = QObject::tr("%1 %2 for PocketBook\n\nOpen an EPUB with \"Open with\" from the "
-                                        "library.\n\nTap or press a key to leave.")
-                                .arg(strings::get("app.name"), QStringLiteral(KOBALT_VERSION));
     // First frame after inkview's EVT_SHOW (the firmware re-applies its orientation right before it).
     auto *native = QGuiApplication::platformNativeInterface();
     QObject *notifier = nullptr;

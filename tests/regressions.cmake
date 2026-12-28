@@ -439,6 +439,17 @@ foreach(part release transfer stage updater home_entry)
 endforeach()
 target_include_directories(kobalt-pocketbook-update-tests PRIVATE "${KOBALT_ROOT}/platforms/pocketbook")
 target_link_libraries(kobalt-pocketbook-update-tests PRIVATE Qt6::Network)
+# The port's Library: the plain-Qt half (which folders the shelf lists, what it reads from the
+# firmware's library database, where a closed book leads) with Kobalt's own shelf.
+kobalt_regressions(platform hosts/pocketbook_port/pocketbook_shelf)
+foreach(part device_source firmware_states)
+    target_sources(kobalt-pocketbook-shelf-tests PRIVATE
+        "${KOBALT_ROOT}/platforms/pocketbook/shelf/${part}.cpp" "${KOBALT_ROOT}/platforms/pocketbook/shelf/${part}.h")
+endforeach()
+target_sources(kobalt-pocketbook-shelf-tests PRIVATE "${KOBALT_ROOT}/platforms/pocketbook/shelf/close_route.h")
+target_include_directories(kobalt-pocketbook-shelf-tests PRIVATE "${KOBALT_ROOT}/platforms/pocketbook")
+target_compile_definitions(kobalt-pocketbook-shelf-tests PRIVATE KOBALT_TEST_SHELF_BOOK="${test_book}")
+target_link_libraries(kobalt-pocketbook-shelf-tests PRIVATE kobalt-regression-runtime Qt6::Sql)
 if(UNIX)
     add_test(NAME platform.pocketbook-launcher COMMAND sh "${KOBALT_ROOT}/tests/pocketbook_launcher.sh"
         "${KOBALT_ROOT}/platforms/pocketbook/device/kobalt.app" "${CMAKE_CURRENT_BINARY_DIR}/test-tmp")

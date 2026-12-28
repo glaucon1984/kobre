@@ -1227,6 +1227,12 @@ QWidget *PreparedControls::root() const
 
 static QString backButtonLabel(const ReaderDisplay &display, const ReaderIntegrations &integrations)
 {
+#ifdef KOBALT_POCKETBOOK_PORT
+    // On this fork's PocketBook port the switch only says where a book opened from PocketBook
+    // returns to. Either way that is a library, and the host names the way out.
+    if (!display.backButtonLabel.isEmpty())
+        return display.backButtonLabel;
+#endif
     if (integrations.showKobaltLibrary)
         return strings::get(integrations.showKobaltLibrary() ? "library.exit_to_library"
                                                              : "common.back");

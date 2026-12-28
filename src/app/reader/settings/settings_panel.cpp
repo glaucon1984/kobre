@@ -124,20 +124,6 @@ static_assert(sizeof(featureOptions) / sizeof(*featureOptions)
                       == sizeof(features::keys) / sizeof(*features::keys),
               "A feature without a checklist row");
 
-// A feature the host cannot show has no row to hide it with.
-bool featureOffered(features::Feature feature)
-{
-#ifdef KOBALT_POCKETBOOK_PORT
-    // The port opens books from the firmware's library and keeps no shelf of its own, which
-    // is where the recent books come from (platforms/pocketbook).
-    if (feature == features::RecentBooks)
-        return false;
-#else
-    Q_UNUSED(feature);
-#endif
-    return true;
-}
-
 // A retained confirmation might have a new font. If Qt has a resize to
 // deliver on show, that resize already fits it with the current font.
 void showConfirmation(ui::ChoiceModal *dialog)
@@ -2186,8 +2172,6 @@ void SettingsPanel::updateFeatureOptions()
 {
     QStringList labels, hidden;
     for (const auto &entry : featureOptions) {
-        if (!featureOffered(entry.feature))
-            continue;
         labels.append(strings::get(entry.label));
         if (!features::enabled(featurePreferences, entry.feature))
             hidden.append(labels.last());
@@ -2220,8 +2204,6 @@ void SettingsPanel::showDisabledFeatures()
     QVector<ui::DescribedOption *> options;
     ui::DescribedOption *stats = nullptr, *activity = nullptr;
     for (const auto &entry : featureOptions) {
-        if (!featureOffered(entry.feature))
-            continue;
         const auto *key = features::keys[entry.feature];
         auto description = strings::get((QByteArray(entry.label) + "_description").constData());
         if (entry.feature == features::Kosync) {

@@ -5,7 +5,7 @@
 > keep that name (`applications/kobalt/`, `kobalt.app`).
 
 Kobre runs on PocketBook e-readers as a standalone app that opens EPUBs from the device's own
-library. It was ported and is tested on a PocketBook Era Lite (PB710, firmware 6.11); other
+library, and has a Library of its own when it is started from Applications. It was ported and is tested on a PocketBook Era Lite (PB710, firmware 6.11); other
 PocketBook models with the same firmware generation should work but have not been tried. This
 page covers installing and using it. [Building](building.md#pocketbook) covers the build, and
 [PocketBook port notes](pocketbook-notes.md) is the development log.
@@ -22,6 +22,11 @@ page covers installing and using it. [Building](building.md#pocketbook) covers t
   leave the existing default instead.
 - Kobre's reader as on Kobo: fonts, margins, justification, dark mode, header and footer,
   bookmarks, annotations and their export, dictionaries, search, table of contents.
+- Kobre's Library, from **Applications → Kobre**: the books on the internal storage and the
+  memory card as a list, a grid or the books in progress, with search, sorting and Settings.
+  See [The Library](#the-library). Not tried on a device yet.
+- **Recent books** in the reading menu: the books opened last, in this reader or in the
+  built-in one, and a tap switches to one of them. Not tried on a device yet.
 - The physical page-turn buttons, which also swap sides when the device is held upside down;
   holding one keeps turning pages. A short press of the power button opens Kobre's menu.
 - Automatic rotation from the gravity sensor, including starting in landscape or upside down,
@@ -248,6 +253,41 @@ would for the built-in reader; a copy from before Kobre's first write is
 `system/explorer-3/explorer-3.db.before-kobalt`.
 
 ## Using it
+
+### The Library
+
+- **Open it** from the PocketBook's **Applications**, as **Kobre**. Opening a book from the
+  PocketBook's own library still goes straight to the book, as before.
+- **What it lists**: every EPUB (and Markdown file) on the internal storage and on the memory
+  card, in any folder, except the firmware's `system` folder, `applications` and hidden
+  folders. The first start reads every book once, for its title, author and cover: a few
+  minutes for some hundreds of books, with the count shown at the top, and the device stays
+  awake for it. Later starts read only what is new. **More (⋯) → Rescan books** looks again.
+- **Progress** comes from the PocketBook's library: a book shows as new, in progress with its
+  percentage, or finished, as the device's own library has it, whichever reader it was read
+  in. Marking a book finished or unread in Kobre's Library changes Kobre's shelf only.
+- **Opening a book** from the Library and closing it returns to the Library. A finished book
+  starts again from its first page.
+- **Keys**: the page buttons turn the Library's pages, and those of its Settings. **Back**
+  closes the sheet or page on top, and leaves Kobre from the shelf itself. **Home** always
+  goes to the PocketBook's home screen, also from a book.
+- **Leaving**: More (⋯) → Home, or the Home key. With no book open the lock and power-off
+  screens are the PocketBook's own.
+- **Return to Kobre Library** (Settings → System, off by default): with it on, a book opened
+  from the PocketBook's library also returns to Kobre's Library when it is closed, instead of
+  the PocketBook's home screen.
+- **Updates** are checked from a book (Settings → About → Manage updates), not from the
+  Library's Settings.
+
+### Recent books
+
+The reading menu has a **Recent books** button: the books opened last on the device, newest
+first, without the one being read. A tap closes the book and opens the chosen one; holding a
+cover removes that book from the list, which changes nothing in the PocketBook's library.
+After a switch, closing the book leads where the first book's close would have led. The
+button can be hidden in Settings → System → Features.
+
+### Everything else
 
 - **Fonts**: drop `.ttf`, `.otf` or `.ttc` files into `applications/kobalt/fonts/` (a flat
   folder); they appear in Kobre's font list at the next start.

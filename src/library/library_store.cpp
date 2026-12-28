@@ -548,6 +548,17 @@ void Store::setProgress(const QString &key, int percent, bool finished)
     touchBook(key);
 }
 
+void Store::setReadingState(const QString &key, qint64 opened, int percent, bool finished)
+{
+    if (!data.books.contains(key))
+        return;
+    auto &book = data.books[key];
+    book.opened = opened;
+    book.percent = qBound(0, percent, 100);
+    book.finished = finished;
+    touchBook(key, Change::Scan);
+}
+
 void Store::setSettings(const Settings &settings)
 {
     const auto dismissed = data.settings.dismissedRecent;

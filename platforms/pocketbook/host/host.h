@@ -2,12 +2,14 @@
 #include "hosts/shared/reader_lifecycle_controller.h"
 #include "model/sleep_settings.h"
 #include "firmware_power.h"
+#include "shelf/close_route.h"
 #include <QStackedWidget>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QString>
 #include <QTimer>
 #include <climits>
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -15,14 +17,25 @@ class QLabel;
 
 namespace kobalt {
 class ReaderOpeningView;
+namespace library {
+class Store;
+}
+namespace shell {
+class StartScreen;
+}
+namespace storage {
+class RecordWriter;
+}
 }
 
 namespace kobalt::pocketbook {
 class BootPage;
 class UpdateService;
 // Full-screen host: Kobalt's opening view while a book loads, then the reader window itself.
-// Closing the book (its own close, or the Home/Back key) quits the app, which returns the
-// PocketBook to its library.
+// Started by the firmware with a book, closing the book (its own close, or the Home/Back key)
+// quits the app, which returns the PocketBook to its library. Started without one (from
+// Applications), it shows the reader's own Library and stays until the user leaves it; a book
+// opened there returns there (library.cpp, shelf/close_route.h).
 class Host final : public QStackedWidget {
     Q_OBJECT
 public:
@@ -31,8 +44,22 @@ public:
     void open(const QString &path);
     void showMessage(const QString &text);
     // Shown once inkview made the task visible (or after a fallback delay), so that the first
-    // frame is painted after the firmware applied its orientation.
-    QString startPath, startMessage;
+    // frame is painted after the firmware applied its orientation. Without a path the Library
+    // is shown.
+    QString startPath;
+    // The reader's own Library (library.cpp): the shelf of the books on the device's storage
+    // and memory card, with the firmware library's reading state for each. Shown at a start
+    // without a book, and after a close that leads there.
+    void showLibrary();
+    // The user's choice in Settings (reader-settings.json): a book opened from PocketBook
+    // returns to the Library when it closes. A book opened in the Library always does.
+    bool returnToLibrary = false;
+    static constexpr const char *returnToLibraryKey = "pocketbook_return_to_library";
+    void setReturnToLibrary(bool on, std::function<void(bool)> done);
+    // Awake while the shelf's scan reads the books, which runs on its own thread and needs no
+    // input (pollLibrary). Bounded like the engine's idle work.
+    static constexpr int scanLimit = 10 * 60 * 1000;
+    bool scanBusy = false, scanSpent = false;
     // Kobalt asks the host to show this orientation; the pbink plugin rotates the panel.
     static void rotateScreen(Qt::ScreenOrientation orientation);
     // inkview gravity code (0 portrait, 3 upside down, 2 clockwise, 1 counter-clockwise) to Qt.
@@ -199,6 +226,40 @@ private:
     // turn: Kobalt painted a new page (reader_page_turn); otherwise any other page paint.
     void scheduleSleepRefresh(bool turn = false);
     QTimer heartbeat;
+    // The Library. Both are made at the first use: a book opened by the firmware needs the
+    // shelf only once its page is shown (for Recent books), and the screen only if its close
+    // leads to the Library or to another book.
+    std::unique_ptr<library::Store> shelf_;
+    shell::StartScreen *libraryScreen = nullptr;
+    std::unique_ptr<storage::RecordWriter> libraryWrites;
+    library::Store &shelf();
+    shell::StartScreen *startScreen();
+    bool libraryShown() const;
+    // Where the open book came from, the error of a book that did not open, and the book's
+    // entry on the shelf (empty when the shelf does not list it).
+    BookOrigin origin = BookOrigin::PocketBook;
+    QString openError, shelfKey;
+    bool shelfScanned = false, scanInterrupted = false, libraryAsleep = false, settingsFlushed = false;
+    // Counts the books of this process: what a closed book left on its way (a timer, a write
+    // that ends later) finds another number and does nothing.
+    quint64 bookSerial = 0;
+    // Recent books are read from the firmware's database on a worker; awake meanwhile.
+    std::shared_ptr<std::atomic_int> recentWork = std::make_shared<std::atomic_int>(0);
+    QTimer libraryPoll;
+    QElapsedTimer scanHeld, statesRead;
+    bool scanSeen = false;
+    // The gravity reading last seen, also while a book is open (the reader follows the sensor
+    // itself then): what the Library is turned to when a book closes.
+    int heldOrientation = -1;
+    void openFromLibrary(const QString &key, const QString &position = {}, const QString &fingerprint = {});
+    void beginLibraryOpen(const QString &path, bool restart, const QString &position, const QString &fingerprint,
+                          bool fromShelf);
+    void attachShelf();
+    void bookClosed();
+    void resetBook();
+    void pollLibrary();
+    void libraryStandby();
+    void importFirmwareStates();
     // KOsync's final upload at standby (bounded by the reader, 2 s): awake until it is done.
     QTimer syncPoll;
     QElapsedTimer syncClock;

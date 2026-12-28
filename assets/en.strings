@@ -1195,6 +1195,8 @@
 "settings.automatic_book_opening_off" = "Use built-in reader";
 "settings.show_kobalt_library" = "Show Kobalt Library";
 "settings.show_kobalt_library_description" = "Show the Kobalt tab and open the Library when you close a book.";
+"settings.return_to_library_pocketbook" = "Return to Kobalt Library";
+"settings.return_to_library_pocketbook_description" = "Closing a book opened from PocketBook shows Kobalt's Library instead of going back to PocketBook. Books opened in Kobalt's Library always return to it.";
 "settings.hide_book_on_sleep_screen" = "Hide this book while asleep";
 "settings.hide_book_on_sleep_screen_description" = "Hide the cover and book details while asleep or off.";
 "settings.sleep_screen" = "Sleep and power-off screen";

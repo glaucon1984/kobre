@@ -98,10 +98,20 @@ list(FILTER shared EXCLUDE REGEX "${kobalt_module_sources}")
 set(plugin "${CMAKE_CURRENT_SOURCE_DIR}/pbink")
 set(host "${CMAKE_CURRENT_SOURCE_DIR}/host")
 set(update "${CMAKE_CURRENT_SOURCE_DIR}/update")
+set(shelf "${CMAKE_CURRENT_SOURCE_DIR}/shelf")
 add_executable(kobalt-pb ${kobalt_widget_objects} ${shared}
     "${source}/hosts/shared/reader_lifecycle_controller.cpp"
     "${source}/hosts/shared/reader_lifecycle_controller.h"
+    # Kobalt's Library screen, shared by upstream's hosts, and the list of recently opened books
+    # that upstream's own PocketBook host reads from the firmware's library database.
+    "${source}/hosts/shared/start_screen.cpp" "${source}/hosts/shared/start_screen.h"
+    "${source}/hosts/shared/canvas.h"
+    "${source}/hosts/pocketbook/home_progress.cpp" "${source}/hosts/pocketbook/home_progress.h"
     "${host}/main.cpp" "${host}/host.cpp" "${host}/host.h" "${host}/services.cpp" "${host}/services.h"
+    # The Library: the host's half, and the plain-Qt half the native tests build.
+    "${host}/library.cpp"
+    "${shelf}/device_source.cpp" "${shelf}/device_source.h"
+    "${shelf}/firmware_states.cpp" "${shelf}/firmware_states.h" "${shelf}/close_route.h"
     "${host}/display.cpp" "${host}/boot_page.cpp" "${host}/boot_page.h"
     "${host}/orientation_sensor.cpp" "${host}/orientation_sensor.h"
     "${host}/sleep_screen_files.cpp" "${host}/sleep_screen_files.h"

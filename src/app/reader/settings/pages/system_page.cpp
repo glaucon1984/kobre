@@ -247,7 +247,14 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
     auto *systemRows = new QVBoxLayout(systemPage);
     systemRows->setContentsMargins(0, 0, 0, 0);
     systemRows->setSpacing(0);
-    if (inputs.showNativeReaderOptions || inputs.systemGrayscale)
+#ifdef KOBALT_POCKETBOOK_PORT
+    // This fork's PocketBook port has no native reader to hand books to, but it has a Library
+    // of its own, and one choice about it: whether a book opened from PocketBook returns there.
+    const bool libraryOption = inputs.showKobaltLibrarySupported;
+#else
+    const bool libraryOption = inputs.showKobaltLibrarySupported && inputs.showNativeReaderOptions;
+#endif
+    if (inputs.showNativeReaderOptions || inputs.systemGrayscale || libraryOption)
         section(systemPage, systemRows, "settingsSystemIntegrationHeading",
                 strings::get("settings.section_system_integration"));
     automaticOpeningOption =
@@ -275,13 +282,19 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                              choose(checked);
                          });
     }
-    if (inputs.showKobaltLibrarySupported && inputs.showNativeReaderOptions) {
+    if (libraryOption) {
         showKobaltLibraryOption =
+#ifdef KOBALT_POCKETBOOK_PORT
+                settingsOption(systemPage, "settingsShowKobaltLibrary",
+                               strings::get("settings.return_to_library_pocketbook"),
+                               strings::get("settings.return_to_library_pocketbook_description"));
+#else
                 settingsOption(systemPage, "settingsShowKobaltLibrary",
                                strings::get("settings.show_kobalt_library"),
                                strings::get(inputs.brand == ReaderBrand::PocketBook
                                                     ? "pocketbook.show_kobalt_library_description"
                                                     : "settings.show_kobalt_library_description"));
+#endif
         showKobaltLibraryOption->setLeadingIcon(ui::ControlIcon::Grid);
         showKobaltLibraryOption->setChecked(initial.showKobaltLibrary);
         systemRows->addWidget(showKobaltLibraryOption);

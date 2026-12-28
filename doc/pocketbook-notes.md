@@ -2565,3 +2565,224 @@ the Clara BW, which ran test builds that still named the repository's old addres
 offered them and installed them from inside the reader. Both were then promoted;
 `pocketbook-v0.15.0` is Latest. Not tried on the Era Lite on this base yet: KOSync in its
 three modes, the lock and power-off images, a dictionary download.
+
+## The Library and Recent books (2026-12-28)
+
+Upstream's Library and its Recent books came with RC 1 and were left out of the port, which
+opened one book per start from the firmware's library and showed a message when started
+without one. Both are in now. Built on `feature/pocketbook-library`, not tried on the device
+when this was written.
+
+What the user gets:
+
+- **Applications > Kobre opens Kobre's Library**: upstream's Library screen
+  (`shell::StartScreen`, `src/app/library/`) over a shelf of the books on the device, with its
+  list, grid and Home views, search, sorting, My Words, its own Settings and the page keys.
+- **Recent books in the reading menu**, in every book, however it was opened, and its row is
+  back in the checklist of features to hide (the port's `featureOffered()` hunk in
+  `settings_panel.cpp` is gone).
+- **A setting**, Settings > System > "Return to Kobre Library", off by default.
+
+A book opened from PocketBook's library is opened, read and closed as before: one process
+for the book, the loading screen or the boot capture, the firmware library's row, the Notes
+mirror, the lock, power-off and boot images, and PocketBook's home screen after the close.
+
+### Four decisions
+
+- **One process per book from PocketBook, one process per sitting from Applications.** The
+  firmware still starts `kobalt.app` with a book and that process still ends with the book.
+  A start without a book shows the Library and stays until the user leaves; books opened
+  there, and a book chosen in Recent books in either case, are opened by the running process
+  (`ReaderLifecycleController` opens any number of books; the reader window is deleted at
+  each close, as on Android and the desktop, because the host gives it no page to park on).
+  There is no instance lock and no task kept in the background, which upstream's own
+  PocketBook host has: the firmware starts a second process if a book is opened from its
+  library while the first is still there, as it would have before.
+- **A book returns to where it was opened from** (`shelf/close_route.h`, `afterClose()`):
+  PocketBook's home screen for a book the firmware opened, the Library for a book chosen
+  there. The setting sends the first kind to the Library too. The Home key always leaves for
+  PocketBook's home screen; the Back key steps back (a sheet of the Library, then a book that
+  returns to the Library, else the reader). A book chosen in Recent books keeps the origin of
+  the book it was chosen from.
+- **The shelf lists the whole internal storage and the whole memory card** except `system`,
+  `applications` and hidden folders at the top of each (`shelf/device_source.*`). Upstream's
+  host scans `Books` and the card; on my Era Lite 101 of the 465 EPUBs that PocketBook's own
+  library lists are in `Preloaded Books`, and none is outside those two folders. The card's folder is on the shelf's list
+  also without a card: an unmounted root lists as unavailable and its books stay.
+- **The firmware's database stays the one record of reading.** The reader writes it through
+  the bridge as before (`explorer_progress.*`). When the Library is shown, the shelf takes
+  from it, for each of its books, the time it was last opened, the percentage and the
+  finished flag, where the firmware saw the book opened later than the shelf did
+  (`shelf/firmware_states.*`, read on the profile's writer thread, again every five seconds
+  while a scan adds books and once when it ends): a book read in PocketBook's reader, or in
+  Kobre before there was a shelf, shows as it is. The Library never writes the firmware's
+  database. At a close the shelf's entry takes the reader's own
+  figure, stamped after the reader's last save, so the next pass leaves it alone. A mark made
+  in the Library (finished, unread) is kept until the book is opened again; it is not written
+  to the firmware's database, so PocketBook's library does not show it.
+
+### Recent books
+
+The list is the firmware's history of opened books (`books_settings.opentime` of the current
+profile), read by upstream's own `HomeProgress::recentSource()`
+(`src/hosts/pocketbook/home_progress.cpp`, added to the port's build as it is), with the
+firmware's cover cache and, failing that, the cover from the EPUB. It is the same list
+whether or not the shelf was ever scanned, and it has the books read before this build.
+Removing a book from the list is recorded in Kobre's profile and changes nothing in
+PocketBook. Only EPUBs are listed, as upstream lists them. The shelf (`library::Store`) is
+made once the first page is on the panel, so a book opened by the firmware pays nothing for
+it before that.
+
+The list is read on a worker thread after the tap on the button. The device suspends two
+seconds after a touch, so `Host::pollIdleWork` counts that read as work, like the engine's.
+
+### What the host does differently now
+
+- `Host::bookClosed()` is where the controller's `closed` ends: the shelf's entry is updated,
+  then `afterClose()` decides. For the Library or another book `Host::resetBook()` clears
+  everything kept for the closed book, turns the panel as the device is held (the reader's
+  own restore of the start orientation is ignored while `quitting`, as before, so it is done
+  here), sets `quitting` back and switches painting on again. `bookSerial` counts the books
+  of the process: the 3 s timer of the first lock image and the lock image write's callback
+  carry it, and do nothing when a later book has it.
+- The close itself is unchanged: highlights to Notes, `leaveFirmwareScreens()`. With no book
+  open the standby and power-off screens are the firmware's, in the Library as on
+  PocketBook's home screen.
+- `EVT_BACKGROUND` with the Library on the panel (`Host::libraryStandby`) saves the shelf and
+  calls `sync()`; when it is a cable (the connection is new since the last touch) the scan is
+  stopped first, since PC Link takes the storage and ends the app.
+- The scan reads each new book on its own thread: minutes the first time. The device is kept
+  awake while it runs and the Library is shown (`Host::pollLibrary`, ten minutes at most at a
+  time), not during a standby. A book opened from the Library stops the scan after the file
+  it is on, and the next time the Library is shown it goes on: nothing reads books beside the
+  one being read.
+- The Library's pages, Settings and sheets turn with the page keys through the same
+  `pageButtonDirection` as a book, so the pair crosses over when the device is upside down.
+- A book that does not open shows its error over the Library when its close leads there, and
+  the old message page otherwise.
+- The Library is painted with partial updates; the panel is flashed once when it is shown.
+
+### Shared code touched
+
+After an upstream merge, check that these survived:
+
+- `src/library/library_store.*`: `Store::setReadingState()`, new, for the firmware's state
+  and for the close. Not guarded: the native test uses it.
+- `src/app/reader/settings/pages/system_page.cpp`: under `KOBALT_POCKETBOOK_PORT` the row of
+  upstream's "Show Kobalt Library" switch is shown without the native-reader options and with
+  the port's own title and text (`settings.return_to_library_pocketbook*` in
+  `assets/en.strings`). The switch is fed through upstream's `showKobaltLibrary` /
+  `setShowKobaltLibrary` services; the preference is `pocketbook_return_to_library` in
+  `reader-settings.json`.
+- `src/app/reader/window/reader_build.cpp`, `backButtonLabel()`: under the same guard the
+  reading menu's way out keeps the host's label ("Library", as before), whatever the switch
+  says, since it leads to one library or the other.
+- `src/app/reader/settings/settings_panel.cpp`: the port's hunk that hid the Recent books row
+  is removed; the file is closer to upstream's again.
+- `src/hosts/shared/start_screen.cpp`: `wordsFamilies = QStringList{...}`, since the bare
+  braced list is ambiguous for `QStringList` in Qt 5.15 (the same fix as in
+  `settings/dialogs/styling_sheet.cpp`). Upstream builds this file with Qt 5.2 and Qt 6 only.
+- `platforms/pocketbook/CMakeLists.txt` builds `src/hosts/shared/start_screen.*`, `canvas.h`
+  and `src/hosts/pocketbook/home_progress.*`. The second is upstream's host code, so a merge
+  can change what the port's Recent books list does.
+
+### Not done, and known limits
+
+- **Updates are not offered from the Library's Settings.** The update service shows its
+  dialogs on the reader's window; from a book, Settings > About works as before.
+- The instance lock, "open the Library from Applications or not" and the default-reader
+  switch of upstream's host (`associations.cpp`, `instance_lock.cpp`, the `pocketbook.*`
+  strings) are not used: the installer sets the default reader, and the Library always opens
+  from Applications.
+- A book opened from PocketBook while a Kobre process shows the Library starts a second
+  process, with the first still behind it.
+- Markdown files on the storage are listed and open from the Library, as upstream's Library
+  does; the firmware's database has no row for them, so their progress is Kobre's only.
+- The timed power-off's wake is kept dark only with a book open.
+- Work started from the Library's Settings that needs no input (a dictionary download, a
+  KOSync sign-in) is not kept awake as it is from a book: the device may suspend under it
+  and go on at the next touch.
+- The Home key's close (`Host::closeEvent`) stops the host's painting when the controller
+  retires the reader, before the reader's last save, as it always has. Whether a save that
+  fails there can still show its retry prompt was not looked into; it is not new, and the
+  Back key in a book that returns to the Library goes through the reader's own close, which
+  stops painting only once the close is accepted.
+- With "check at start" off in the Library's settings, new books appear after More > Rescan.
+
+### Checks
+
+`platform.pocketbook-shelf` (`tests/unit/hosts/pocketbook_port/pocketbook_shelf.cpp`, in
+`ctest -L pocketbook`): the close route, the folders and the listing of a storage root, the
+firmware's reading states from a database with the firmware's columns, and a storage root
+scanned through the port's source into Kobalt's shelf, which then takes those states.
+
+The package builds (`PACKAGE OK`, version 0.15.0 kept, so that a release is still offered by
+the updater) and `kobalt-pocketbook-update-tests --package` accepts the ZIP. Native tests in
+`kobuild:linux`, full suite: 957 of 962. Failing, as before this change:
+`build.sourceChecks` (the same three `AllowBlocking` reasons of `host.cpp`; the new code uses
+reasons that are listed, `library opening` and `library save`), `model.profile-storage` and
+`model.diagnostics` (the VM's 30 s limit), `desktop.globalLayout` (the VM's timing) and
+upstream's `lifecycle.kindle.updateFromSettings`. New lines formatted with clang-format
+21.1.8; `host.cpp`, `host.h` and `main.cpp` keep their own style.
+
+### To check on the Era Lite
+
+Nothing of this has run on the device. In the order that finds the most first:
+
+1. **A book from PocketBook's library, as before**: opens with the loading screen, closes to
+   PocketBook's home screen; the progress in PocketBook's library, a highlight in Notes, the
+   lock image after a page turn, the power-off and boot images, a standby and a wake, a cable
+   with PC Link. The log should show nothing new before `book opened`.
+2. **Recent books in that book**: the button in the reading menu, the list with covers, a
+   tap on a book (the loading screen, then the other book, with no home screen in between),
+   then close: PocketBook's home screen. The lock image of the second book after a turn.
+3. **Applications > Kobre**: the Library, the first scan with its count (the device should
+   stay awake for it and sleep afterwards), 465 books or so, the progress of books already
+   read. Taps, the grid and list views, search with Kobalt's keyboard, sort, the page keys,
+   Back on a sheet, More > Settings and its pages, More > Home.
+4. **A book from the Library**: the shelf stays for a moment, then the book; close returns
+   to the Library with a flash and the new percentage; Home leaves from the book. A finished
+   book starts at its first page.
+5. **Standby and cable with the Library shown**: the firmware's own lock screen, a wake back
+   to the Library, PC Link and a return (the shelf as it was).
+6. **Settings > System > Return to Kobre Library**, on: a book from PocketBook closes to the
+   Library; Home still leaves. Off again.
+7. **Orientation**: close a book read in landscape to the Library; the Library with the
+   device upside down, and the page keys then.
+8. Ghosting in the Library after several pages (it is never flashed while shown), and the
+   time from Applications to the shelf.
+
+### First try on the Era Lite (2026-12-28)
+
+The first scan read 465 books in 194 s with the device awake for it, the shelf took the
+firmware's reading states as the books came, and the shelf is read in 29 to 48 ms after a
+book's first page. Books opened from PocketBook, from the Library and from Recent books, the
+setting, a standby and a cable all went through. Two things stopped the reader:
+
+- **A second switch from Recent books in one process never opened its book.** The open
+  waited for the loading screen's first paint (`whenOpeningReady`), and no frame came: the log
+  has no refresh after `opening ... from Recent books`, for 13 s and through ten taps, until
+  the Home key ended the reader. The panel still showed the closing book's last frame, which
+  was the sync card with its buttons greyed. It happened in a process that had never shown
+  the Library (a book from PocketBook, one switch, then the second); the same two switches in
+  a process that had shown the Library painted. Why the frame did not come is not known. The
+  open no longer depends on it: it starts at the first paint or after 600 ms, whichever comes
+  first, and before that the host switches painting on again for any widget a closed book
+  left without it and asks for the frame (`repairUpdates`, as upstream's canvas repairs its
+  own pages). A line in the log says so if either had to happen, with the window's state.
+- **"Taking too long" at a switch.** Choosing a book in Recent books closes the open one, and
+  the close uploads its position to KOSync first. The device had just woken with Wi-Fi off,
+  so the upload had to connect, and after 7 s the reader offered to close without it
+  (`exit-save-timeout`); a tap dismissed the offer and the close with it. That is the reader's
+  own close, as from PocketBook's library, but a switch makes it more visible: every switch
+  that day waited about 2 s for an upload that then timed out, the sync server answering in
+  1 to 8 s where it took 0.1 to 2.4 s the day before.
+
+Second try, the same day, with that change installed over USB: ten opens from Recent books
+and the Library in three sittings, all of them opened. The frame failed to come once more,
+this time at the first switch of a sitting, and the log says what it is not: `the loading
+screen was not painted in 600 ms (window visible, painting on, 0 widgets not painting)`. The
+book was opened by the timer and was on the panel three seconds later, with the closing
+book's last frame standing until then. So painting is not switched off anywhere; the frame
+is simply not produced, about once in ten switches, and the cause is still open. Released as
+the pre-release `pocketbook-v0.16.0` to try it as an update from inside the reader.

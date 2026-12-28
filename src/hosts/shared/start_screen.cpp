@@ -423,8 +423,9 @@ void StartScreen::applyLibraryTheme(const QJsonObject &preferences, const Engine
     const auto mono = preferences.value("ui_mono_font_face").toString();
     QStringList wordsFamilies;
     if (features::enabled(preferences, features::Words)) {
-        wordsFamilies = { preferences.value("default_font_face").toString(),
-                          preferences.value("dictionary_font_face").toString() };
+        // Spelled out: a bare braced list is ambiguous for QStringList in Qt 5.15.
+        wordsFamilies = QStringList{ preferences.value("default_font_face").toString(),
+                                     preferences.value("dictionary_font_face").toString() };
         wordsFamilies.removeAll(QString());
         wordsFamilies.removeAll(QString::fromLatin1(defaultFontFace));
     }

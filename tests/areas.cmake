@@ -8,7 +8,7 @@
 set(kobalt_test_areas
     "gallery:^(build\\.screenshotBooks|desktop\\.(gallery.*|hostileCaptureSets|phoneFrame|primaryViews))$"
     "evaluation:^(build\\.(loadLock|deviceValidation|evaluationContent|eval-device-outcomes)|desktop\\.(scenarioCacheRemoval|scenario(ResultFile|Journal|Closing|Recovery|Selection|ScratchProfile)|timingEvents|fastLocateText|deviceChecks)|platform\\.scenario-sleep|lifecycle\\.(benchmarkNoticeAfterRun|benchmarkChapterNavigation))$"
-    "pocketbook:^platform[.]pocketbook-(update|launcher)$"
+    "pocketbook:^platform[.]pocketbook-(update|launcher|shelf)$"
     "kosync:^(platform[.](kindle|pocketbook)-network|lifecycle\\.(kosync.*|wifi.*|menuRadioStatus)|desktop\\.(fastKosyncChoice|kosyncChoice|syncChoiceView)|model\\.(kosync|sync-coordinator)|component\\.kosync-ui|platform\\.native-sync-network)$"
     "keyboard:^(ui\\.(androidKeyboardHandoff|widgetKeyboard.*)|component\\.text-field)$"
     "brightness:^(desktop\\.(lightGesture.*|lightSwipeLimits)|lifecycle\\.lightReplacesDefaultMenu|model\\.(brightness-gesture|android-light))$"

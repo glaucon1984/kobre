@@ -87,6 +87,10 @@ public:
     void setMark(const QString &key, Book::Mark mark);
     void setOpened(const QString &key);
     void setProgress(const QString &key, int percent, bool finished);
+    // The reading state another library keeps for the book, with the time that library last
+    // saw it opened (this fork's PocketBook port, platforms/pocketbook). Scan progress to the
+    // view: many books can change in one pass.
+    void setReadingState(const QString &key, qint64 opened, int percent, bool finished);
     void setSettings(const Settings &settings);
     void save();
     void profileReset();
